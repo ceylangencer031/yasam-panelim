@@ -1,0 +1,26 @@
+{
+  "name": "AURA — Kişisel Yaşam Merkezi",
+  "short_name": "AURA",
+  "description": "Nöbet, canlı piyasalar, PC takibi, hava durumu, maçlar, oyun-film ve finans tek merkezde.",
+  "start_url": "/panel",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#000000",
+  "theme_color": "#007AFF",
+  "lang": "tr",
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

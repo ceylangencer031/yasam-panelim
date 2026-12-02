@@ -1,0 +1,225 @@
+@import "tailwindcss";
+
+/* ================= KLASİK TEMA (AYARLARDAN GERİ DÖNÜLEBİLİR) ================= */
+:root,
+[data-theme="light"] {
+  --bg-page: #f7f7f8;
+  --bg-surface: #ffffff;
+  --bg-subtle: #f1f1f4;
+  --border-default: #e4e4e7;
+  --border-strong: #d4d4d8;
+  --text-primary: #18181b;
+  --text-secondary: #52525b;
+  --text-muted: #71717a;
+  --accent: #2563eb;
+  --accent-hover: #1d4ed8;
+  --accent-soft: #eff6ff;
+  --accent-ink: #1d4ed8;
+  --accent-fg: #ffffff;
+  --success: #16a34a;
+  --warning: #d97706;
+  --danger: #dc2626;
+  color-scheme: light;
+}
+
+[data-theme="dark"] {
+  --bg-page: #0c0c0e;
+  --bg-surface: #151518;
+  --bg-subtle: #202025;
+  --border-default: #27272c;
+  --border-strong: #3a3a42;
+  --text-primary: #f4f4f5;
+  --text-secondary: #a1a1aa;
+  --text-muted: #71717a;
+  --accent: #3b82f6;
+  --accent-hover: #2563eb;
+  --accent-soft: #172554;
+  --accent-ink: #93c5fd;
+  --accent-fg: #ffffff;
+  --success: #22c55e;
+  --warning: #f59e0b;
+  --danger: #ef4444;
+  color-scheme: dark;
+}
+
+/* ================= MODERN iPHONE / LIQUID GLASS AURA TEMASI (VARSAYILAN) ================= */
+[data-ui-style="ios"][data-theme="light"],
+[data-ui-style="ios"]:not([data-theme="dark"]) {
+  --bg-page: #eef2f8;
+  --bg-surface: #ffffff;
+  --bg-subtle: #e5ebf5;
+  --border-default: rgba(15, 23, 42, 0.08);
+  --border-strong: rgba(15, 23, 42, 0.16);
+  --text-primary: #0b1220;
+  --text-secondary: #3b475c;
+  --text-muted: #6c7a93;
+  --accent: #0071e3;
+  --accent-hover: #005bb5;
+  --accent-soft: rgba(0, 113, 227, 0.11);
+  --accent-ink: #0066cc;
+  --success: #16a34a;
+  --warning: #ea8c00;
+  --danger: #e53935;
+}
+
+[data-ui-style="ios"][data-theme="dark"] {
+  --bg-page: #050810;
+  --bg-surface: #101522;
+  --bg-subtle: #1a2234;
+  --border-default: rgba(148, 163, 184, 0.14);
+  --border-strong: rgba(148, 163, 184, 0.26);
+  --text-primary: #f8fafc;
+  --text-secondary: #cbd5e1;
+  --text-muted: #8b9bb4;
+  --accent: #2997ff;
+  --accent-hover: #52adff;
+  --accent-soft: rgba(41, 151, 255, 0.16);
+  --accent-ink: #70bdff;
+  --success: #32d583;
+  --warning: #fdb022;
+  --danger: #ff5550;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg-page: #050810;
+    --bg-surface: #101522;
+    --bg-subtle: #1a2234;
+    --border-default: rgba(148, 163, 184, 0.14);
+    --border-strong: rgba(148, 163, 184, 0.26);
+    --text-primary: #f8fafc;
+    --text-secondary: #cbd5e1;
+    --text-muted: #8b9bb4;
+    --accent: #2997ff;
+    --accent-hover: #52adff;
+    --accent-soft: rgba(41, 151, 255, 0.16);
+    --accent-ink: #70bdff;
+    --accent-fg: #ffffff;
+    --success: #32d583;
+    --warning: #fdb022;
+    --danger: #ff5550;
+    color-scheme: dark;
+  }
+}
+
+@theme inline {
+  --color-background: var(--bg-page);
+  --color-foreground: var(--text-primary);
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", var(--font-jakarta), system-ui, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", var(--font-jakarta), monospace;
+}
+
+html {
+  scroll-behavior: smooth;
+  overflow-x: clip;
+}
+
+html,
+body {
+  background-color: var(--bg-page);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  overscroll-behavior-y: contain;
+  overflow-x: clip;
+  max-width: 100%;
+}
+
+/* Modern AURA Ortam Işığı (Yalnızca Modern iOS Temasında) */
+[data-ui-style="ios"][data-theme="light"] body,
+[data-ui-style="ios"]:not([data-theme="dark"]) body {
+  background-image:
+    radial-gradient(900px 460px at 15% -10%, rgba(0, 113, 227, 0.08), transparent 65%),
+    radial-gradient(700px 420px at 88% 0%, rgba(99, 102, 241, 0.07), transparent 60%);
+  background-attachment: fixed;
+}
+
+[data-ui-style="ios"][data-theme="dark"] body {
+  background-image:
+    radial-gradient(920px 480px at 15% -12%, rgba(41, 151, 255, 0.14), transparent 62%),
+    radial-gradient(740px 420px at 90% -5%, rgba(99, 102, 241, 0.11), transparent 60%);
+  background-attachment: fixed;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ================= MODERN iOS GEÇİŞ & KAYDIRMA EFEKTLERİ ================= */
+@keyframes iosPageIn {
+  0% {
+    opacity: 0;
+    transform: translateY(10px) scale(0.992);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes iosSheetUp {
+  0% {
+    opacity: 0;
+    transform: translateY(20px) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+[data-ui-style="ios"] .ios-page-enter {
+  animation: iosPageIn 0.34s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+[data-ui-style="ios"] .ios-glass-bar {
+  background-color: color-mix(in srgb, var(--bg-surface) 76%, transparent);
+  backdrop-filter: saturate(200%) blur(24px);
+  -webkit-backdrop-filter: saturate(200%) blur(24px);
+}
+
+[data-ui-style="ios"] section,
+[data-ui-style="ios"] article {
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.2s ease;
+}
+
+/* Modern Liquid Glass Kartlar */
+[data-ui-style="ios"] main section.rounded-2xl,
+[data-ui-style="ios"] main article.rounded-2xl,
+[data-ui-style="ios"] main a.rounded-2xl {
+  border-radius: 1.4rem;
+  background-color: color-mix(in srgb, var(--bg-surface) 92%, transparent);
+  box-shadow:
+    0 1px 2px rgba(15, 23, 42, 0.04),
+    0 10px 28px -12px rgba(15, 23, 42, 0.09);
+}
+
+[data-ui-style="ios"][data-theme="dark"] main section.rounded-2xl,
+[data-ui-style="ios"][data-theme="dark"] main article.rounded-2xl,
+[data-ui-style="ios"][data-theme="dark"] main a.rounded-2xl {
+  background-color: color-mix(in srgb, var(--bg-surface) 88%, transparent);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 14px 34px -14px rgba(0, 0, 0, 0.7);
+}
+
+[data-ui-style="ios"] button:active,
+[data-ui-style="ios"] a:active {
+  transform: scale(0.975);
+}
+
+[data-ui-style="ios"] .fixed.inset-0 > div {
+  animation: iosSheetUp 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Yatay kaydırma çubuklarını iOS tarzında zarifleştir */
+[data-ui-style="ios"] .overflow-x-auto {
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+[data-ui-style="ios"] .overflow-x-auto::-webkit-scrollbar {
+  display: none;
+}
