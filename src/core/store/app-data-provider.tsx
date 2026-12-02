@@ -219,6 +219,7 @@ interface AppDataContextValue {
       amount?: number;
       transactionDate?: string;
       note?: string;
+      categoryId?: string | null;
     }
   ) => Promise<MutationResult>;
   deleteTransaction: (txId: string) => Promise<MutationResult>;
@@ -1422,6 +1423,10 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
         const nextDate = patch.transactionDate?.trim() || tx.transaction_date;
         const nextNote =
           patch.note !== undefined ? patch.note.trim() : tx.note;
+        const nextCategoryId =
+          patch.categoryId !== undefined
+            ? patch.categoryId || null
+            : tx.category_id;
 
         // Yeni signed_delta hesapla (mevcut işaret yönünü koru)
         const sign = tx.signed_delta < 0 ? -1 : 1;
@@ -1447,6 +1452,7 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
                   signed_delta: nextSignedDelta,
                   transaction_date: nextDate,
                   note: nextNote,
+                  category_id: nextCategoryId,
                 }
               : t
           ),
@@ -1467,6 +1473,7 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
               signed_delta: nextSignedDelta,
               transaction_date: nextDate,
               note: nextNote,
+              category_id: nextCategoryId,
             })
             .eq("id", txId)
             .eq("user_id", user.id),

@@ -38,7 +38,6 @@ export function RecurringTemplatesPanel() {
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
   const defaultAccountId = accountId || accounts[0]?.id || "";
-  const defaultCategoryId = categoryId || categories[0]?.id || "";
 
   function resetForm() {
     setEditingId(null);
@@ -81,7 +80,7 @@ export function RecurringTemplatesPanel() {
               type,
               amount: cleaned,
               accountId: defaultAccountId,
-              categoryId: type === "expense" ? defaultCategoryId : "",
+              categoryId: type === "expense" ? categoryId : "",
               dayOfMonth: safeDay,
             }
           : t
@@ -98,7 +97,7 @@ export function RecurringTemplatesPanel() {
       type,
       amount: cleaned,
       accountId: defaultAccountId,
-      categoryId: type === "expense" ? defaultCategoryId : "",
+      categoryId: type === "expense" ? categoryId : "",
       dayOfMonth: safeDay,
     };
     const next = [nextItem, ...templates];
@@ -268,10 +267,11 @@ export function RecurringTemplatesPanel() {
           <div className="flex gap-1.5">
             {type === "expense" && categories.length > 0 && (
               <select
-                value={defaultCategoryId}
+                value={categoryId}
                 onChange={(e) => setCategoryId(e.target.value)}
                 className="min-w-0 flex-1 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] px-2 py-1.5 text-xs text-[var(--text-primary)]"
               >
+                <option value="">Kategori seç (opsiyonel)</option>
                 {categories.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.name}

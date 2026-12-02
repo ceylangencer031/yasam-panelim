@@ -124,6 +124,7 @@ export function FastFinanceHub({
   const [editTxAmount, setEditTxAmount] = useState("");
   const [editTxDate, setEditTxDate] = useState("");
   const [editTxNote, setEditTxNote] = useState("");
+  const [editTxCategoryId, setEditTxCategoryId] = useState("");
   const [editTxSaving, setEditTxSaving] = useState(false);
 
   // İşlem arama ve filtreler
@@ -1110,6 +1111,7 @@ export function FastFinanceHub({
                                 setEditTxAmount(String(tx.amount));
                                 setEditTxDate(tx.transaction_date);
                                 setEditTxNote(tx.note ?? "");
+                                setEditTxCategoryId(tx.category_id ?? "");
                               }}
                               className="rounded p-1 text-[var(--text-muted)] hover:text-[var(--accent)] cursor-pointer"
                             >
@@ -1657,6 +1659,7 @@ export function FastFinanceHub({
                   amount: amt,
                   transactionDate: editTxDate,
                   note: editTxNote,
+                  categoryId: editTxCategoryId || null,
                 });
                 setEditTxSaving(false);
                 setEditingTxId(null);
@@ -1701,6 +1704,25 @@ export function FastFinanceHub({
                   />
                 </div>
               </div>
+              {categories.length > 0 && (
+                <div className="space-y-1">
+                  <label className="text-xs text-[var(--text-muted)]">
+                    Kategori
+                  </label>
+                  <select
+                    value={editTxCategoryId}
+                    onChange={(e) => setEditTxCategoryId(e.target.value)}
+                    className="w-full rounded-xl border border-[var(--border-strong)] bg-[var(--bg-page)] px-3 py-2 text-sm"
+                  >
+                    <option value="">Kategorisiz / Genel</option>
+                    {categories.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
               <div className="space-y-1">
                 <label className="text-xs text-[var(--text-muted)]">Not</label>
                 <input
