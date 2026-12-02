@@ -303,6 +303,29 @@ export function FastFinanceHub({
       0
     );
 
+    const todayIso = getTodayIsoDate();
+    const [ty, tm] = todayIso.split("-").map(Number);
+    const nextMonthDate = new Date(ty, tm, 1);
+    const nextMonthPrefix = `${nextMonthDate.getFullYear()}-${String(
+      nextMonthDate.getMonth() + 1
+    ).padStart(2, "0")}`;
+    const nextMonthLabel = new Intl.DateTimeFormat("tr-TR", {
+      month: "long",
+    }).format(nextMonthDate);
+
+    let nextMonthInstallmentsTotal = 0;
+    let nextMonthInstallmentsCount = 0;
+    for (const plan of installmentPlans) {
+      for (const pay of plan.payments) {
+        if (!pay.is_paid && pay.due_date.startsWith(nextMonthPrefix)) {
+          nextMonthInstallmentsTotal += pay.amount;
+          nextMonthInstallmentsCount += 1;
+        }
+      }
+    }
+    nextMonthInstallmentsTotal =
+      Math.round(nextMonthInstallmentsTotal * 100) / 100;
+
     return {
       totalAssets,
       totalDebts,
@@ -312,6 +335,9 @@ export function FastFinanceHub({
       budgetProgress,
       dateGroups,
       totalInstallmentsRemaining,
+      nextMonthInstallmentsTotal,
+      nextMonthInstallmentsCount,
+      nextMonthLabel,
     };
   }, [
     accounts,
@@ -730,7 +756,7 @@ export function FastFinanceHub({
             )}
           </section>
 
-          <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <section className="grid grid-cols-2 gap-3 sm:grid-cols-5">
             <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4">
               <p className="text-xs text-[var(--text-muted)]">Toplam Varlık</p>
               <p className="mt-1 text-base font-semibold text-[var(--success)] tabular-nums">
@@ -753,7 +779,24 @@ export function FastFinanceHub({
                 {mask(computed.totalInstallmentsRemaining)}
               </p>
             </button>
-            <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4">
+            <button
+              type="button"
+              onClick={() => setActiveTab("installments")}
+              className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 text-left hover:border-[var(--border-strong)] cursor-pointer"
+            >
+              <p className="text-xs text-[var(--text-muted)]">
+                Gelecek Ay Taksit ({computed.nextMonthLabel})
+              </p>
+              <p className="mt-1 text-base font-semibold text-amber-600 dark:text-amber-400 tabular-nums">
+                {mask(computed.nextMonthInstallmentsTotal)}
+              </p>
+              {computed.nextMonthInstallmentsCount > 0 && (
+                <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
+                  {computed.nextMonthInstallmentsCount} taksit ödemesi
+                </p>
+              )}
+            </button>
+            <div className="col-span-2 rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 sm:col-span-1">
               <p className="text-xs text-[var(--text-muted)]">Dönem Gider</p>
               <p className="mt-1 text-base font-semibold text-[var(--text-primary)] tabular-nums">
                 {mask(computed.cycleExpense)}
