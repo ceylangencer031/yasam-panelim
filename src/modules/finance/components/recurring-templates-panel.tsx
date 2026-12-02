@@ -1,7 +1,15 @@
 "use client";
 
 import { useState } from "react";
-import { Check, Loader2, Plus, Repeat, Trash2, Zap } from "lucide-react";
+import {
+  Check,
+  Loader2,
+  Pencil,
+  Plus,
+  Repeat,
+  Trash2,
+  Zap,
+} from "lucide-react";
 import { useAppData } from "@/core/store/app-data-provider";
 import { formatCurrency, getTodayIsoDate } from "@/modules/finance/format";
 
@@ -16,8 +24,9 @@ export interface RecurringTemplate {
 }
 
 const STORAGE_KEY = "yonetim_recurring_templates_v1";
+const RECURRING_EVENT = "yonetim-recurring-templates-change";
 
-function loadTemplates(): RecurringTemplate[] {
+export function loadRecurringTemplates(): RecurringTemplate[] {
   if (typeof window === "undefined") return [];
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
@@ -29,9 +38,22 @@ function loadTemplates(): RecurringTemplate[] {
   }
 }
 
+export function subscribeRecurringTemplates(cb: () => void): () => void {
+  if (typeof window === "undefined") return () => {};
+  window.addEventListener(RECURRING_EVENT, cb);
+  window.addEventListener("storage", cb);
+  return () => {
+    window.removeEventListener(RECURRING_EVENT, cb);
+    window.removeEventListener("storage", cb);
+  };
+}
+
 function saveTemplates(list: RecurringTemplate[]) {
   try {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent(RECURRING_EVENT));
+    }
   } catch {
     // ignore
   }
@@ -40,9 +62,10 @@ function saveTemplates(list: RecurringTemplate[]) {
 export function RecurringTemplatesPanel() {
   const { accounts, categories, currency, createTransaction } = useAppData();
   const [templates, setTemplates] = useState<RecurringTemplate[]>(() =>
-    loadTemplates()
+    loadRecurringTemplates()
   );
   const [formOpen, setFormOpen] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [title, setTitle] = useState("");
   const [type, setType] = useState<"expense" | "income">("expense");
   const [amountStr, setAmountStr] = useState("");
@@ -56,13 +79,58 @@ export function RecurringTemplatesPanel() {
   const defaultAccountId = accountId || accounts[0]?.id || "";
   const defaultCategoryId = categoryId || categories[0]?.id || "";
 
-  function handleAdd(e: React.FormEvent) {
+  function resetForm() {
+    setEditingId(null);
+    setTitle("");
+    setType("expense");
+    setAmountStr("");
+    setAccountId("");
+    setCategoryId("");
+    setDayOfMonth("1");
+    setFormOpen(false);
+  }
+
+  function startEdit(tpl: RecurringTemplate) {
+    setEditingId(tpl.id);
+    setTitle(tpl.title);
+    setType(tpl.type);
+    setAmountStr(String(tpl.amount));
+    setAccountId(tpl.accountId);
+    setCategoryId(tpl.categoryId);
+    setDayOfMonth(String(tpl.dayOfMonth));
+    setFormOpen(true);
+  }
+
+  function handleSave(e: React.FormEvent) {
     e.preventDefault();
     const cleaned = Number(
       amountStr.trim().replace(/\./g, "").replace(",", ".")
     );
     if (!title.trim() || !Number.isFinite(cleaned) || cleaned <= 0) return;
     if (!defaultAccountId) return;
+
+    const safeDay = Math.min(28, Math.max(1, Number(dayOfMonth) || 1));
+
+    if (editingId) {
+      const next = templates.map((t) =>
+        t.id === editingId
+          ? {
+              ...t,
+              title: title.trim(),
+              type,
+              amount: cleaned,
+              accountId: defaultAccountId,
+              categoryId: type === "expense" ? defaultCategoryId : "",
+              dayOfMonth: safeDay,
+            }
+          : t
+      );
+      setTemplates(next);
+      saveTemplates(next);
+      setStatusMsg(`"${title.trim()}" şablonu güncellendi.`);
+      resetForm();
+      return;
+    }
 
     const nextItem: RecurringTemplate = {
       id: `rec-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -71,20 +139,21 @@ export function RecurringTemplatesPanel() {
       amount: cleaned,
       accountId: defaultAccountId,
       categoryId: type === "expense" ? defaultCategoryId : "",
-      dayOfMonth: Math.min(28, Math.max(1, Number(dayOfMonth) || 1)),
+      dayOfMonth: safeDay,
     };
     const next = [nextItem, ...templates];
     setTemplates(next);
     saveTemplates(next);
-    setTitle("");
-    setAmountStr("");
-    setFormOpen(false);
+    resetForm();
   }
 
   function handleDelete(id: string) {
     const next = templates.filter((t) => t.id !== id);
     setTemplates(next);
     saveTemplates(next);
+    if (editingId === id) {
+      resetForm();
+    }
   }
 
   async function applyTemplate(tpl: RecurringTemplate) {
@@ -173,7 +242,14 @@ export function RecurringTemplatesPanel() {
           )}
           <button
             type="button"
-            onClick={() => setFormOpen((v) => !v)}
+            onClick={() => {
+              if (formOpen && editingId) {
+                resetForm();
+              } else {
+                setEditingId(null);
+                setFormOpen((v) => !v);
+              }
+            }}
             className="inline-flex items-center gap-1 rounded-xl border border-[var(--border-default)] px-3 py-1.5 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
           >
             <Plus className="h-3.5 w-3.5" />
@@ -190,7 +266,7 @@ export function RecurringTemplatesPanel() {
 
       {formOpen && (
         <form
-          onSubmit={handleAdd}
+          onSubmit={handleSave}
           className="mt-3 grid gap-2 rounded-xl border border-[var(--border-default)] bg-[var(--bg-page)]/70 p-3 sm:grid-cols-6"
         >
           <input
@@ -258,8 +334,17 @@ export function RecurringTemplatesPanel() {
               type="submit"
               className="rounded-lg bg-[var(--accent)] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[var(--accent-hover)] cursor-pointer"
             >
-              Ekle
+              {editingId ? "Kaydet" : "Ekle"}
             </button>
+            {editingId && (
+              <button
+                type="button"
+                onClick={resetForm}
+                className="rounded-lg border border-[var(--border-default)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
+              >
+                İptal
+              </button>
+            )}
           </div>
         </form>
       )}
@@ -312,6 +397,15 @@ export function RecurringTemplatesPanel() {
                       <Plus className="h-3 w-3" />
                     )}
                     {applied ? "İşlendi" : "İşle"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => startEdit(tpl)}
+                    aria-label="Şablonu düzenle"
+                    title="Şablonu düzenle"
+                    className="rounded-lg p-1 text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] cursor-pointer"
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
                   </button>
                   <button
                     type="button"

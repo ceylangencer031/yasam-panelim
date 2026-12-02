@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Eye,
   EyeOff,
@@ -46,7 +46,12 @@ import { MarketsStrip } from "@/modules/markets/components/markets-strip";
 import { AccountIconBadge } from "./account-icon";
 import { FastInstallmentsTab } from "./fast-installments-tab";
 import { FinanceScreenshotModal } from "./finance-screenshot-modal";
-import { RecurringTemplatesPanel } from "./recurring-templates-panel";
+import {
+  loadRecurringTemplates,
+  RecurringTemplatesPanel,
+  subscribeRecurringTemplates,
+  type RecurringTemplate,
+} from "./recurring-templates-panel";
 import {
   computeHoldingValueTry,
   PortfolioAssetsTab,
@@ -107,6 +112,19 @@ export function FastFinanceHub({
   const [activeTab, setActiveTab] = useState<FastFinanceTab>(initialTab);
   const [cycleOffset, setCycleOffset] = useState(0);
   const [cyclePickerOpen, setCyclePickerOpen] = useState(false);
+  const [recurringTemplates, setRecurringTemplates] = useState<
+    RecurringTemplate[]
+  >([]);
+
+  useEffect(() => {
+    const syncTemplates = () => setRecurringTemplates(loadRecurringTemplates());
+    const timer = window.setTimeout(syncTemplates, 0);
+    const unsub = subscribeRecurringTemplates(syncTemplates);
+    return () => {
+      window.clearTimeout(timer);
+      unsub();
+    };
+  }, []);
 
   // Modallar
   const [addAccountOpen, setAddAccountOpen] = useState(false);
@@ -350,6 +368,18 @@ export function FastFinanceHub({
       ? `Bu Ay Taksit (${currentMonthLabel})`
       : `Gelecek Ay Taksit (${nextMonthLabel})`;
 
+    let recurringExpenseTotal = 0;
+    let recurringIncomeTotal = 0;
+    for (const tpl of recurringTemplates) {
+      if (tpl.type === "income") {
+        recurringIncomeTotal += tpl.amount;
+      } else {
+        recurringExpenseTotal += tpl.amount;
+      }
+    }
+    recurringExpenseTotal = Math.round(recurringExpenseTotal * 100) / 100;
+    recurringIncomeTotal = Math.round(recurringIncomeTotal * 100) / 100;
+
     return {
       totalAssets,
       totalDebts,
@@ -362,6 +392,9 @@ export function FastFinanceHub({
       upcomingInstallmentsTotal,
       upcomingInstallmentsCount,
       upcomingInstallmentsLabel,
+      recurringExpenseTotal,
+      recurringIncomeTotal,
+      recurringCount: recurringTemplates.length,
     };
   }, [
     accounts,
@@ -369,6 +402,7 @@ export function FastFinanceHub({
     categories,
     budgets,
     installmentPlans,
+    recurringTemplates,
     cycle,
     searchQuery,
     accountFilter,
@@ -780,7 +814,7 @@ export function FastFinanceHub({
             )}
           </section>
 
-          <section className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+          <section className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
             <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4">
               <p className="text-xs text-[var(--text-muted)]">Toplam Varlık</p>
               <p className="mt-1 text-base font-semibold text-[var(--success)] tabular-nums">
@@ -820,7 +854,25 @@ export function FastFinanceHub({
                 </p>
               )}
             </button>
-            <div className="col-span-2 rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 sm:col-span-1">
+            <button
+              type="button"
+              onClick={() => setActiveTab("transactions")}
+              className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 text-left hover:border-[var(--border-strong)] cursor-pointer"
+            >
+              <p className="text-xs text-[var(--text-muted)]">
+                Tekrarlayan Gider
+              </p>
+              <p className="mt-1 text-base font-semibold text-rose-500 tabular-nums">
+                {mask(computed.recurringExpenseTotal)}
+              </p>
+              <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
+                {computed.recurringCount} şablon
+                {computed.recurringIncomeTotal > 0
+                  ? ` · +${mask(computed.recurringIncomeTotal)} gelir`
+                  : ""}
+              </p>
+            </button>
+            <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4">
               <p className="text-xs text-[var(--text-muted)]">Dönem Gider</p>
               <p className="mt-1 text-base font-semibold text-[var(--text-primary)] tabular-nums">
                 {mask(computed.cycleExpense)}
