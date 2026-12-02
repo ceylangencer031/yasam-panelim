@@ -718,7 +718,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         style={{
           gridTemplateColumns: `repeat(${Math.max(mobileNavItems.length, 1)}, minmax(0, 1fr))`,
         }}
-        className="ios-glass-bar fixed inset-x-0 bottom-0 z-30 grid border-t border-[var(--border-default)] bg-[var(--bg-surface)]/95 px-1 pt-1.5 pb-[calc(0.45rem+env(safe-area-inset-bottom))] backdrop-blur md:hidden"
+        className="ios-glass-bar fixed inset-x-0 bottom-0 z-30 grid touch-manipulation select-none border-t border-[var(--border-default)] bg-[var(--bg-surface)]/95 px-1 pt-1.5 pb-[calc(0.45rem+env(safe-area-inset-bottom))] backdrop-blur md:hidden"
       >
         {mobileNavItems.map((item) => {
           const Icon = item.icon;
@@ -729,7 +729,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               key={item.href}
               href={item.href}
               prefetch
-              className={`flex min-w-0 flex-col items-center gap-0.5 rounded-xl px-1 py-1 text-[10px] font-semibold transition-colors ${
+              onClick={(e) => {
+                if (pathname === item.href) {
+                  e.preventDefault();
+                  window.scrollTo({ top: 0, behavior: "smooth" });
+                }
+              }}
+              className={`flex min-w-0 touch-manipulation select-none flex-col items-center gap-0.5 rounded-xl px-1 py-1 text-[10px] font-semibold transition-colors ${
                 isActive
                   ? "text-[var(--accent)]"
                   : "text-[var(--text-muted)]"
