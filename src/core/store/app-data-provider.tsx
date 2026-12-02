@@ -1859,6 +1859,7 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
           ) / 100;
 
         let nextTargetBal: number | null = null;
+        let insertedInstallmentTx: TransactionRow | null = null;
         if (targetAcc && remainingInstallmentTotal > 0) {
           nextTargetBal =
             targetAcc.account_type === "credit_card"
@@ -1869,11 +1870,38 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
                   (targetAcc.balance - remainingInstallmentTotal) * 100
                 ) / 100;
 
-          await supabase
-            .from("accounts")
-            .update({ balance: nextTargetBal })
-            .eq("id", targetAcc.id)
-            .eq("user_id", user.id);
+          const txDelta =
+            targetAcc.account_type === "credit_card"
+              ? remainingInstallmentTotal
+              : -remainingInstallmentTotal;
+
+          const [, txRes] = await Promise.all([
+            supabase
+              .from("accounts")
+              .update({ balance: nextTargetBal })
+              .eq("id", targetAcc.id)
+              .eq("user_id", user.id),
+            supabase
+              .from("transactions")
+              .insert({
+                user_id: user.id,
+                account_id: targetAcc.id,
+                category_id: null,
+                type: "expense",
+                title: `${input.description.trim()} (${count} Taksit)`,
+                note: `Taksitli alışveriş · ${count} ay`,
+                amount: remainingInstallmentTotal,
+                signed_delta: txDelta,
+                transaction_date: input.startDate,
+                currency,
+              })
+              .select("*")
+              .single(),
+          ]);
+
+          if (txRes.data) {
+            insertedInstallmentTx = normalizeTx(txRes.data as TransactionRow);
+          }
         }
 
         commitWorkspace((prev) => ({
@@ -1884,6 +1912,9 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
                   a.id === targetAcc.id ? { ...a, balance: nextTargetBal } : a
                 )
               : prev.accounts,
+          transactions: insertedInstallmentTx
+            ? [insertedInstallmentTx, ...prev.transactions]
+            : prev.transactions,
           installmentPlans: [
             ...prev.installmentPlans,
             {
@@ -2151,6 +2182,22 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
             : Math.round((linkedAcc.balance + remainingUnpaid) * 100) / 100;
       }
 
+      const baseDesc =
+        targetPlan && sepIdx !== -1
+          ? targetPlan.description.slice(0, sepIdx).trim()
+          : targetPlan?.description.trim() ?? "";
+
+      const matchingTx =
+        linkedAcc && baseDesc
+          ? live.transactions.find(
+              (t) =>
+                t.account_id === linkedAcc.id &&
+                t.type === "expense" &&
+                t.note.startsWith("Taksitli alışveriş") &&
+                t.title.startsWith(baseDesc)
+            )
+          : undefined;
+
       commitWorkspace((prev) => ({
         ...prev,
         accounts:
@@ -2159,6 +2206,9 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
                 a.id === linkedAcc.id ? { ...a, balance: nextLinkedBal } : a
               )
             : prev.accounts,
+        transactions: matchingTx
+          ? prev.transactions.filter((t) => t.id !== matchingTx.id)
+          : prev.transactions,
         installmentPlans: prev.installmentPlans.filter((p) => p.id !== planId),
         installmentPayments: prev.installmentPayments.filter(
           (p) => p.plan_id !== planId
@@ -2172,6 +2222,15 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
           .eq("id", planId)
           .eq("user_id", user.id),
       ];
+      if (matchingTx) {
+        ops.push(
+          supabase
+            .from("transactions")
+            .delete()
+            .eq("id", matchingTx.id)
+            .eq("user_id", user.id)
+        );
+      }
       if (linkedAcc && nextLinkedBal !== null) {
         ops.push(
           supabase
