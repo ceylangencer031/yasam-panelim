@@ -2,8 +2,8 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { usePathname, useRouter } from "next/navigation";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Home,
   ShieldCheck,
@@ -19,6 +19,8 @@ import {
   LogOut,
   SlidersHorizontal,
   Info,
+  ChevronLeft,
+  ChevronRight,
 } from "lucide-react";
 import { APP_CONFIG } from "@/core/config/app";
 import type { AppModuleId } from "@/core/config/modules";
@@ -94,12 +96,64 @@ const MODULE_NAV_MAP: Record<AppModuleId, NavItemDef> = {
   },
 };
 
+function isInteractiveOrScrollableTarget(
+  target: EventTarget | null,
+  boundary: HTMLElement | null
+): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (
+    target.closest(
+      "input, textarea, select, option, [contenteditable='true'], [data-no-swipe='true']"
+    )
+  ) {
+    return true;
+  }
+  let el: HTMLElement | null = target;
+  while (el && el !== boundary) {
+    const style = window.getComputedStyle(el);
+    const ox = style.overflowX;
+    if (
+      (ox === "auto" || ox === "scroll") &&
+      el.scrollWidth > el.clientWidth + 4
+    ) {
+      return true;
+    }
+    el = el.parentElement;
+  }
+  return false;
+}
+
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const router = useRouter();
   const { resolvedTheme, setTheme } = useTheme();
   const { user, profile, visibleModules, moduleOrder, updateTheme, signOut } =
     useAppData();
   const [customizeOpen, setCustomizeOpen] = useState(false);
+
+  const mainRef = useRef<HTMLElement | null>(null);
+  const swipeStartRef = useRef<{
+    x: number;
+    y: number;
+    time: number;
+    locked: "horizontal" | "vertical" | null;
+    blocked: boolean;
+  } | null>(null);
+  const [dragOffsetX, setDragOffsetX] = useState(0);
+  const [isDragging, setIsDragging] = useState(false);
+  const [exitingState, setExitingState] = useState<{
+    path: string;
+    dir: "left" | "right";
+  } | null>(null);
+  const [enterState, setEnterState] = useState<{
+    path: string;
+    dir: "left" | "right";
+  } | null>(null);
+  const navTimerRef = useRef<number | null>(null);
+
+  const exitingDir =
+    exitingState?.path === pathname ? exitingState.dir : null;
+  const enterDir = enterState?.path === pathname ? enterState.dir : null;
 
   useEffect(() => {
     if (profile?.theme) {
@@ -124,6 +178,147 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     () => activeNavItems.slice(0, 5),
     [activeNavItems]
   );
+
+  const currentNavIndex = useMemo(
+    () =>
+      activeNavItems.findIndex(
+        (item) => pathname === item.href || pathname.startsWith(`${item.href}/`)
+      ),
+    [activeNavItems, pathname]
+  );
+
+  const prevNavItem =
+    currentNavIndex > 0 ? activeNavItems[currentNavIndex - 1] : null;
+  const nextNavItem =
+    currentNavIndex !== -1 && currentNavIndex < activeNavItems.length - 1
+      ? activeNavItems[currentNavIndex + 1]
+      : null;
+
+  // Komşu sayfaları önceden yükle (kaydırma geçişi anında akıcı olsun)
+  useEffect(() => {
+    if (prevNavItem) router.prefetch(prevNavItem.href);
+    if (nextNavItem) router.prefetch(nextNavItem.href);
+  }, [prevNavItem, nextNavItem, router]);
+
+  useEffect(() => {
+    return () => {
+      if (navTimerRef.current !== null) {
+        window.clearTimeout(navTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleTouchStart = useCallback(
+    (e: React.TouchEvent<HTMLElement>) => {
+      if (currentNavIndex === -1 || e.touches.length !== 1 || customizeOpen) {
+        swipeStartRef.current = null;
+        return;
+      }
+      const touch = e.touches[0];
+      const blocked = isInteractiveOrScrollableTarget(
+        e.target,
+        mainRef.current
+      );
+      swipeStartRef.current = {
+        x: touch.clientX,
+        y: touch.clientY,
+        time: Date.now(),
+        locked: null,
+        blocked,
+      };
+    },
+    [currentNavIndex, customizeOpen]
+  );
+
+  const handleTouchMove = useCallback(
+    (e: React.TouchEvent<HTMLElement>) => {
+      const start = swipeStartRef.current;
+      if (!start || start.blocked || e.touches.length !== 1) return;
+
+      const touch = e.touches[0];
+      const dx = touch.clientX - start.x;
+      const dy = touch.clientY - start.y;
+
+      if (start.locked === null) {
+        if (Math.abs(dx) < 12 && Math.abs(dy) < 12) return;
+        if (Math.abs(dx) > Math.abs(dy) * 1.2) {
+          start.locked = "horizontal";
+          setIsDragging(true);
+        } else {
+          start.locked = "vertical";
+          return;
+        }
+      }
+
+      if (start.locked !== "horizontal") return;
+
+      const hasTarget = dx < 0 ? Boolean(nextNavItem) : Boolean(prevNavItem);
+      const factor = hasTarget ? 0.55 : 0.16;
+      const maxOffset = hasTarget ? 150 : 34;
+      const clamped = Math.max(-maxOffset, Math.min(maxOffset, dx * factor));
+      setDragOffsetX(clamped);
+    },
+    [nextNavItem, prevNavItem]
+  );
+
+  const handleTouchEnd = useCallback(
+    (e: React.TouchEvent<HTMLElement>) => {
+      const start = swipeStartRef.current;
+      swipeStartRef.current = null;
+      if (!start || start.blocked || start.locked !== "horizontal") {
+        setIsDragging(false);
+        setDragOffsetX(0);
+        return;
+      }
+
+      const touch = e.changedTouches[0];
+      const dx = touch.clientX - start.x;
+      const elapsed = Math.max(1, Date.now() - start.time);
+      const isQuickFlick = elapsed < 260 && Math.abs(dx) >= 40;
+      const isFarEnough = Math.abs(dx) >= 70;
+
+      if (isQuickFlick || isFarEnough) {
+        if (dx < 0 && nextNavItem) {
+          setIsDragging(false);
+          setDragOffsetX(0);
+          setExitingState({ path: pathname, dir: "left" });
+          setEnterState({ path: nextNavItem.href, dir: "right" });
+          navTimerRef.current = window.setTimeout(() => {
+            router.push(nextNavItem.href);
+          }, 130);
+          return;
+        }
+        if (dx > 0 && prevNavItem) {
+          setIsDragging(false);
+          setDragOffsetX(0);
+          setExitingState({ path: pathname, dir: "right" });
+          setEnterState({ path: prevNavItem.href, dir: "left" });
+          navTimerRef.current = window.setTimeout(() => {
+            router.push(prevNavItem.href);
+          }, 130);
+          return;
+        }
+      }
+
+      setIsDragging(false);
+      setDragOffsetX(0);
+    },
+    [nextNavItem, pathname, prevNavItem, router]
+  );
+
+  const handleTouchCancel = useCallback(() => {
+    swipeStartRef.current = null;
+    setIsDragging(false);
+    setDragOffsetX(0);
+  }, []);
+
+  const swipePreviewTarget =
+    isDragging && Math.abs(dragOffsetX) > 18
+      ? dragOffsetX < 0
+        ? nextNavItem
+        : prevNavItem
+      : null;
+  const swipePreviewReady = Math.abs(dragOffsetX) >= 38;
 
   const displayName =
     profile?.full_name?.trim() || user?.email?.split("@")[0] || "";
@@ -247,9 +442,62 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       <TopDutyBanner />
 
+      {/* Kaydırma sırasında hedef sayfa göstergesi (Mobil) */}
+      {swipePreviewTarget && (
+        <div
+          aria-hidden
+          className={`pointer-events-none fixed top-20 z-40 flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-semibold shadow-lg backdrop-blur-xl transition-all duration-150 md:hidden ${
+            dragOffsetX < 0 ? "right-4" : "left-4"
+          } ${
+            swipePreviewReady
+              ? "border-[var(--accent)]/50 bg-[var(--accent)] text-white scale-105"
+              : "border-[var(--border-default)] bg-[var(--bg-surface)]/90 text-[var(--text-primary)]"
+          }`}
+        >
+          {dragOffsetX > 0 && <ChevronLeft className="h-3.5 w-3.5" />}
+          <swipePreviewTarget.icon className="h-3.5 w-3.5" />
+          <span>{swipePreviewTarget.shortLabel}</span>
+          {dragOffsetX < 0 && <ChevronRight className="h-3.5 w-3.5" />}
+        </div>
+      )}
+
       <main
+        ref={mainRef}
         key={pathname}
-        className="ios-page-enter mx-auto w-full min-w-0 max-w-5xl flex-1 px-3.5 py-5 pb-8 sm:px-6 sm:py-6"
+        onTouchStart={handleTouchStart}
+        onTouchMove={handleTouchMove}
+        onTouchEnd={handleTouchEnd}
+        onTouchCancel={handleTouchCancel}
+        style={
+          exitingDir
+            ? {
+                transform: `translate3d(${exitingDir === "left" ? "-38%" : "38%"}, 0, 0)`,
+                opacity: 0.2,
+                transition:
+                  "transform 140ms cubic-bezier(0.22, 1, 0.36, 1), opacity 140ms ease-out",
+              }
+            : isDragging
+              ? {
+                  transform: `translate3d(${dragOffsetX}px, 0, 0)`,
+                  opacity: Math.max(0.75, 1 - Math.abs(dragOffsetX) / 450),
+                  transition: "none",
+                }
+              : dragOffsetX !== 0
+                ? {
+                    transform: "translate3d(0, 0, 0)",
+                    opacity: 1,
+                    transition:
+                      "transform 220ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease",
+                  }
+                : undefined
+        }
+        className={`${
+          enterDir === "right"
+            ? "swipe-enter-from-right"
+            : enterDir === "left"
+              ? "swipe-enter-from-left"
+              : "ios-page-enter"
+        } mx-auto w-full min-w-0 max-w-5xl flex-1 px-3.5 py-5 pb-8 sm:px-6 sm:py-6`}
       >
         {children}
       </main>

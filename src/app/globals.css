@@ -169,8 +169,38 @@ body {
   }
 }
 
+@keyframes swipeSlideFromRight {
+  0% {
+    opacity: 0.35;
+    transform: translate3d(42%, 0, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes swipeSlideFromLeft {
+  0% {
+    opacity: 0.35;
+    transform: translate3d(-42%, 0, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
 [data-ui-style="ios"] .ios-page-enter {
   animation: iosPageIn 0.34s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.swipe-enter-from-right {
+  animation: swipeSlideFromRight 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.swipe-enter-from-left {
+  animation: swipeSlideFromLeft 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 [data-ui-style="ios"] .ios-glass-bar {
