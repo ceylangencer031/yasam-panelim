@@ -1,17 +1,24 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
-  Check,
+  CheckCircle2,
+  Clock,
   Loader2,
   Pencil,
   Plus,
   Repeat,
   Trash2,
+  Undo2,
   Zap,
 } from "lucide-react";
 import { useAppData } from "@/core/store/app-data-provider";
-import { formatCurrency, getTodayIsoDate } from "@/modules/finance/format";
+import { getBillingCycleRange } from "@/modules/finance/accounts-types";
+import {
+  formatCurrency,
+  formatDateTr,
+  getTodayIsoDate,
+} from "@/modules/finance/format";
 import type { RecurringTemplate } from "@/modules/finance/recurring-types";
 
 export type { RecurringTemplate };
@@ -20,8 +27,11 @@ export function RecurringTemplatesPanel() {
   const {
     accounts,
     categories,
+    transactions,
     currency,
+    cycleStartDay,
     createTransaction,
+    deleteTransaction,
     recurringTemplates: templates,
     saveRecurringTemplates,
   } = useAppData();
@@ -34,10 +44,39 @@ export function RecurringTemplatesPanel() {
   const [categoryId, setCategoryId] = useState("");
   const [dayOfMonth, setDayOfMonth] = useState("1");
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [appliedIds, setAppliedIds] = useState<string[]>([]);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
   const defaultAccountId = accountId || accounts[0]?.id || "";
+  const currentCycle = useMemo(
+    () => getBillingCycleRange(cycleStartDay, 0),
+    [cycleStartDay]
+  );
+
+  // Bu dönem (cycle) içinde işlenmiş olan şablonların gerçek işlem kayıtlarını bul
+  const appliedTxByTemplateId = useMemo(() => {
+    const map = new Map<string, (typeof transactions)[number]>();
+    for (const tpl of templates) {
+      const normalizedTitle = tpl.title.trim().toLowerCase();
+      const match = transactions.find(
+        (t) =>
+          t.type === tpl.type &&
+          t.transaction_date >= currentCycle.startDate &&
+          t.transaction_date <= currentCycle.endDate &&
+          t.title.trim().toLowerCase() === normalizedTitle &&
+          (Math.abs(t.amount - tpl.amount) < 0.01 ||
+            (t.note ?? "").includes("Sabit şablondan"))
+      );
+      if (match) {
+        map.set(tpl.id, match);
+      }
+    }
+    return map;
+  }, [templates, transactions, currentCycle]);
+
+  const appliedCount = appliedTxByTemplateId.size;
+  const pendingTemplates = templates.filter(
+    (t) => !appliedTxByTemplateId.has(t.id)
+  );
 
   function resetForm() {
     setEditingId(null);
@@ -135,19 +174,30 @@ export function RecurringTemplatesPanel() {
     });
     setBusyId(null);
     if (res.ok) {
-      setAppliedIds((prev) => [...prev, tpl.id]);
       setStatusMsg(`"${tpl.title}" bugüne işlendi.`);
     } else {
       setStatusMsg(res.message);
     }
   }
 
+  async function unapplyTemplate(tpl: RecurringTemplate, txId: string) {
+    setBusyId(tpl.id);
+    setStatusMsg(null);
+    const res = await deleteTransaction(txId);
+    setBusyId(null);
+    if (res.ok) {
+      setStatusMsg(`"${tpl.title}" işlemden kaldırıldı ve bakiye geri alındı.`);
+    } else {
+      setStatusMsg(res.message);
+    }
+  }
+
   async function applyAll() {
-    if (templates.length === 0) return;
+    if (pendingTemplates.length === 0) return;
     setBusyId("__all__");
     setStatusMsg(null);
     let okCount = 0;
-    for (const tpl of templates) {
+    for (const tpl of pendingTemplates) {
       const accExists = accounts.some((a) => a.id === tpl.accountId);
       const targetAccount = accExists ? tpl.accountId : accounts[0]?.id;
       if (!targetAccount) continue;
@@ -163,8 +213,7 @@ export function RecurringTemplatesPanel() {
       if (res.ok) okCount++;
     }
     setBusyId(null);
-    setAppliedIds(templates.map((t) => t.id));
-    setStatusMsg(`${okCount} sabit şablon işlendi.`);
+    setStatusMsg(`${okCount} bekleyen sabit şablon işlendi.`);
   }
 
   return (
@@ -173,16 +222,30 @@ export function RecurringTemplatesPanel() {
         <div className="flex items-center gap-2">
           <Repeat className="h-4 w-4 text-[var(--accent)]" />
           <div>
-            <h3 className="text-sm font-bold text-[var(--text-primary)]">
-              Tekrarlayan Sabit Şablonlar
-            </h3>
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="text-sm font-bold text-[var(--text-primary)]">
+                Tekrarlayan Sabit Şablonlar
+              </h3>
+              {templates.length > 0 && (
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                    appliedCount === templates.length
+                      ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
+                      : "bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                  }`}
+                >
+                  {appliedCount}/{templates.length} bu dönem işlendi
+                </span>
+              )}
+            </div>
             <p className="text-[11px] text-[var(--text-muted)]">
-              Kira, fatura, abonelik veya maaşı tek tıkla işleyin
+              Dönem ({currentCycle.label}) · Kira, fatura, abonelik veya maaşı
+              tek tıkla işleyin ya da geri alın
             </p>
           </div>
         </div>
         <div className="flex items-center gap-2">
-          {templates.length > 0 && (
+          {pendingTemplates.length > 0 && (
             <button
               type="button"
               disabled={busyId !== null}
@@ -194,7 +257,7 @@ export function RecurringTemplatesPanel() {
               ) : (
                 <Zap className="h-3.5 w-3.5" />
               )}
-              Tümünü İşle
+              Bekleyenleri İşle ({pendingTemplates.length})
             </button>
           )}
           <button
@@ -311,51 +374,80 @@ export function RecurringTemplatesPanel() {
         <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
           {templates.map((tpl) => {
             const acc = accounts.find((a) => a.id === tpl.accountId);
-            const applied = appliedIds.includes(tpl.id);
+            const appliedTx = appliedTxByTemplateId.get(tpl.id) ?? null;
             return (
               <div
                 key={tpl.id}
-                className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border-default)] bg-[var(--bg-page)]/60 px-3 py-2"
+                className={`flex flex-col justify-between gap-2 rounded-xl border px-3 py-2.5 ${
+                  appliedTx
+                    ? "border-emerald-500/30 bg-emerald-500/5"
+                    : "border-[var(--border-default)] bg-[var(--bg-page)]/60"
+                }`}
               >
-                <div className="min-w-0">
-                  <p className="truncate text-xs font-semibold text-[var(--text-primary)]">
-                    {tpl.title}
-                  </p>
-                  <p className="text-[11px] text-[var(--text-muted)]">
-                    <span
-                      className={
-                        tpl.type === "income"
-                          ? "font-semibold text-emerald-500"
-                          : "font-semibold text-rose-500"
-                      }
-                    >
-                      {tpl.type === "income" ? "+" : "-"}
-                      {formatCurrency(tpl.amount, currency)}
-                    </span>{" "}
-                    · {acc?.name || "Hesap"} · Ayın {tpl.dayOfMonth}.
-                  </p>
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="truncate text-xs font-semibold text-[var(--text-primary)]">
+                      {tpl.title}
+                    </p>
+                    <p className="text-[11px] text-[var(--text-muted)]">
+                      <span
+                        className={
+                          tpl.type === "income"
+                            ? "font-semibold text-emerald-500"
+                            : "font-semibold text-rose-500"
+                        }
+                      >
+                        {tpl.type === "income" ? "+" : "-"}
+                        {formatCurrency(tpl.amount, currency)}
+                      </span>{" "}
+                      · {acc?.name || "Hesap"} · Ayın {tpl.dayOfMonth}.
+                    </p>
+                  </div>
+                  {appliedTx ? (
+                    <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
+                      <CheckCircle2 className="h-3 w-3" />
+                      İşlendi ({formatDateTr(appliedTx.transaction_date)})
+                    </span>
+                  ) : (
+                    <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300">
+                      <Clock className="h-3 w-3" />
+                      İşlenmedi
+                    </span>
+                  )}
                 </div>
-                <div className="flex shrink-0 items-center gap-1">
-                  <button
-                    type="button"
-                    disabled={busyId !== null}
-                    onClick={() => void applyTemplate(tpl)}
-                    title="Bu işlemi bugüne ekle"
-                    className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold cursor-pointer ${
-                      applied
-                        ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
-                        : "bg-[var(--accent-soft)] text-[var(--accent-ink)] hover:opacity-90"
-                    }`}
-                  >
-                    {busyId === tpl.id ? (
-                      <Loader2 className="h-3 w-3 animate-spin" />
-                    ) : applied ? (
-                      <Check className="h-3 w-3" />
-                    ) : (
-                      <Plus className="h-3 w-3" />
-                    )}
-                    {applied ? "İşlendi" : "İşle"}
-                  </button>
+
+                <div className="flex items-center justify-end gap-1 border-t border-[var(--border-default)]/60 pt-2">
+                  {appliedTx ? (
+                    <button
+                      type="button"
+                      disabled={busyId !== null}
+                      onClick={() => void unapplyTemplate(tpl, appliedTx.id)}
+                      title="Bu şablonun eklediği işlemi sil ve bakiyeyi geri al"
+                      className="inline-flex items-center gap-1 rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 py-1 text-[11px] font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-500/20 disabled:opacity-50 cursor-pointer"
+                    >
+                      {busyId === tpl.id ? (
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                      ) : (
+                        <Undo2 className="h-3 w-3" />
+                      )}
+                      İşlemden Kaldır
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={busyId !== null}
+                      onClick={() => void applyTemplate(tpl)}
+                      title="Bu işlemi bugüne ekle"
+                      className="inline-flex items-center gap-1 rounded-lg bg-[var(--accent-soft)] px-2.5 py-1 text-[11px] font-semibold text-[var(--accent-ink)] hover:opacity-90 disabled:opacity-50 cursor-pointer"
+                    >
+                      {busyId === tpl.id ? (
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                      ) : (
+                        <Plus className="h-3 w-3" />
+                      )}
+                      İşle
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => startEdit(tpl)}
