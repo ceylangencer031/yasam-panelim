@@ -395,13 +395,19 @@ export function FastFinanceHub({
     recurringExpenseTotal = Math.round(recurringExpenseTotal * 100) / 100;
     recurringIncomeTotal = Math.round(recurringIncomeTotal * 100) / 100;
 
+    const otherDebtsTotal =
+      Math.round((totalDebts - creditCardDebtTotal) * 100) / 100;
     const netAfterFullObligations =
       Math.round(
-        (liquidCashAssets - creditCardDebtTotal - recurringExpenseTotal) * 100
+        (liquidCashAssets - totalDebts - recurringExpenseTotal) * 100
       ) / 100;
     const netAfterMinObligations =
       Math.round(
-        (liquidCashAssets - creditCardMinTotal - recurringExpenseTotal) * 100
+        (liquidCashAssets -
+          creditCardMinTotal -
+          otherDebtsTotal -
+          recurringExpenseTotal) *
+          100
       ) / 100;
 
     return {
@@ -409,6 +415,7 @@ export function FastFinanceHub({
       liquidCashAssets,
       totalDebts,
       creditCardDebtTotal,
+      otherDebtsTotal,
       creditCardMinTotal: Math.round(creditCardMinTotal * 100) / 100,
       netAfterFullObligations,
       netAfterMinObligations,
@@ -705,6 +712,11 @@ export function FastFinanceHub({
                 <span className="rounded-lg border border-rose-500/25 bg-rose-500/10 px-2.5 py-1 font-medium text-rose-700 dark:text-rose-300">
                   Kart Borcu: -{mask(computed.creditCardDebtTotal)}
                 </span>
+                {computed.otherDebtsTotal > 0 && (
+                  <span className="rounded-lg border border-rose-500/25 bg-rose-500/10 px-2.5 py-1 font-medium text-rose-700 dark:text-rose-300">
+                    Diğer Borç: -{mask(computed.otherDebtsTotal)}
+                  </span>
+                )}
                 {computed.recurringExpenseTotal > 0 && (
                   <span className="rounded-lg border border-amber-500/25 bg-amber-500/10 px-2.5 py-1 font-medium text-amber-700 dark:text-amber-300">
                     Tekrarlayan: -{mask(computed.recurringExpenseTotal)}
