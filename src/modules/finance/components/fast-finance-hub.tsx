@@ -305,6 +305,14 @@ export function FastFinanceHub({
 
     const todayIso = getTodayIsoDate();
     const [ty, tm] = todayIso.split("-").map(Number);
+    const currentMonthDate = new Date(ty, tm - 1, 1);
+    const currentMonthPrefix = `${currentMonthDate.getFullYear()}-${String(
+      currentMonthDate.getMonth() + 1
+    ).padStart(2, "0")}`;
+    const currentMonthLabel = new Intl.DateTimeFormat("tr-TR", {
+      month: "long",
+    }).format(currentMonthDate);
+
     const nextMonthDate = new Date(ty, tm, 1);
     const nextMonthPrefix = `${nextMonthDate.getFullYear()}-${String(
       nextMonthDate.getMonth() + 1
@@ -313,18 +321,34 @@ export function FastFinanceHub({
       month: "long",
     }).format(nextMonthDate);
 
-    let nextMonthInstallmentsTotal = 0;
-    let nextMonthInstallmentsCount = 0;
+    let currentMonthTotal = 0;
+    let currentMonthCount = 0;
+    let nextMonthTotal = 0;
+    let nextMonthCount = 0;
     for (const plan of installmentPlans) {
       for (const pay of plan.payments) {
-        if (!pay.is_paid && pay.due_date.startsWith(nextMonthPrefix)) {
-          nextMonthInstallmentsTotal += pay.amount;
-          nextMonthInstallmentsCount += 1;
+        if (pay.is_paid) continue;
+        if (pay.due_date.startsWith(currentMonthPrefix)) {
+          currentMonthTotal += pay.amount;
+          currentMonthCount += 1;
+        } else if (pay.due_date.startsWith(nextMonthPrefix)) {
+          nextMonthTotal += pay.amount;
+          nextMonthCount += 1;
         }
       }
     }
-    nextMonthInstallmentsTotal =
-      Math.round(nextMonthInstallmentsTotal * 100) / 100;
+
+    const showingCurrentMonth = currentMonthCount > 0;
+    const upcomingInstallmentsTotal =
+      Math.round(
+        (showingCurrentMonth ? currentMonthTotal : nextMonthTotal) * 100
+      ) / 100;
+    const upcomingInstallmentsCount = showingCurrentMonth
+      ? currentMonthCount
+      : nextMonthCount;
+    const upcomingInstallmentsLabel = showingCurrentMonth
+      ? `Bu Ay Taksit (${currentMonthLabel})`
+      : `Gelecek Ay Taksit (${nextMonthLabel})`;
 
     return {
       totalAssets,
@@ -335,9 +359,9 @@ export function FastFinanceHub({
       budgetProgress,
       dateGroups,
       totalInstallmentsRemaining,
-      nextMonthInstallmentsTotal,
-      nextMonthInstallmentsCount,
-      nextMonthLabel,
+      upcomingInstallmentsTotal,
+      upcomingInstallmentsCount,
+      upcomingInstallmentsLabel,
     };
   }, [
     accounts,
@@ -785,14 +809,14 @@ export function FastFinanceHub({
               className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 text-left hover:border-[var(--border-strong)] cursor-pointer"
             >
               <p className="text-xs text-[var(--text-muted)]">
-                Gelecek Ay Taksit ({computed.nextMonthLabel})
+                {computed.upcomingInstallmentsLabel}
               </p>
               <p className="mt-1 text-base font-semibold text-amber-600 dark:text-amber-400 tabular-nums">
-                {mask(computed.nextMonthInstallmentsTotal)}
+                {mask(computed.upcomingInstallmentsTotal)}
               </p>
-              {computed.nextMonthInstallmentsCount > 0 && (
+              {computed.upcomingInstallmentsCount > 0 && (
                 <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
-                  {computed.nextMonthInstallmentsCount} taksit ödemesi
+                  {computed.upcomingInstallmentsCount} taksit ödemesi
                 </p>
               )}
             </button>
