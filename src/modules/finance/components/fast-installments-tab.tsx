@@ -181,6 +181,10 @@ export function FastInstallmentsTab() {
       return;
     }
 
+    const selectedAcc = accountLabel
+      ? accounts.find((a) => a.id === accountLabel || a.name === accountLabel)
+      : undefined;
+
     setSaving(true);
     const res = editingPlanId
       ? await updateInstallmentPlan(editingPlanId, {
@@ -192,7 +196,8 @@ export function FastInstallmentsTab() {
         })
       : await createInstallmentPlan({
           description,
-          accountLabel: accountLabel || undefined,
+          accountId: selectedAcc?.id ?? null,
+          accountLabel: selectedAcc?.name || undefined,
           totalAmount: parsedTotal,
           installmentCount: parsedCount,
           alreadyPaidCount: parsedPaid,
@@ -536,11 +541,15 @@ export function FastInstallmentsTab() {
                   >
                     <option value="">Seçilmedi</option>
                     {accounts.map((a) => (
-                      <option key={a.id} value={a.name}>
+                      <option key={a.id} value={a.id}>
                         {a.name}
                       </option>
                     ))}
                   </select>
+                  <p className="text-[11px] text-[var(--text-muted)]">
+                    Seçilen banka/kredi kartının Genel bölümündeki bakiyesine
+                    kalan taksit tutarı otomatik eklenir.
+                  </p>
                 </div>
               )}
 

@@ -238,6 +238,7 @@ interface AppDataContextValue {
   deleteCategory: (categoryId: string) => Promise<MutationResult>;
   createInstallmentPlan: (input: {
     description: string;
+    accountId?: string | null;
     accountLabel?: string;
     totalAmount: number;
     installmentCount: number;
@@ -1842,8 +1843,47 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
           return { ok: false, message: "Taksit satırları kaydedilemedi." };
         }
 
+        const targetAcc = input.accountId
+          ? workspaceRef.current.accounts.find((a) => a.id === input.accountId)
+          : input.accountLabel
+            ? workspaceRef.current.accounts.find(
+                (a) => a.name === input.accountLabel
+              )
+            : undefined;
+
+        const remainingInstallmentTotal =
+          Math.round(
+            rows
+              .filter((r) => !r.is_paid)
+              .reduce((s, r) => s + r.amount, 0) * 100
+          ) / 100;
+
+        let nextTargetBal: number | null = null;
+        if (targetAcc && remainingInstallmentTotal > 0) {
+          nextTargetBal =
+            targetAcc.account_type === "credit_card"
+              ? Math.round(
+                  (targetAcc.balance + remainingInstallmentTotal) * 100
+                ) / 100
+              : Math.round(
+                  (targetAcc.balance - remainingInstallmentTotal) * 100
+                ) / 100;
+
+          await supabase
+            .from("accounts")
+            .update({ balance: nextTargetBal })
+            .eq("id", targetAcc.id)
+            .eq("user_id", user.id);
+        }
+
         commitWorkspace((prev) => ({
           ...prev,
+          accounts:
+            targetAcc && nextTargetBal !== null
+              ? prev.accounts.map((a) =>
+                  a.id === targetAcc.id ? { ...a, balance: nextTargetBal } : a
+                )
+              : prev.accounts,
           installmentPlans: [
             ...prev.installmentPlans,
             {
@@ -1865,7 +1905,10 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
 
         return {
           ok: true,
-          message: `${count} taksitlik ödeme planı eklendi.`,
+          message:
+            targetAcc && remainingInstallmentTotal > 0
+              ? `${count} taksitlik plan eklendi ve ${targetAcc.name} hesabına işlendi.`
+              : `${count} taksitlik ödeme planı eklendi.`,
         };
       },
       [user, supabase, currency, commitWorkspace]
