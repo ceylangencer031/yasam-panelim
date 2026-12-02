@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   Eye,
   EyeOff,
@@ -50,12 +50,7 @@ import { MarketsStrip } from "@/modules/markets/components/markets-strip";
 import { AccountIconBadge } from "./account-icon";
 import { FastInstallmentsTab } from "./fast-installments-tab";
 import { FinanceScreenshotModal } from "./finance-screenshot-modal";
-import {
-  loadRecurringTemplates,
-  RecurringTemplatesPanel,
-  subscribeRecurringTemplates,
-  type RecurringTemplate,
-} from "./recurring-templates-panel";
+import { RecurringTemplatesPanel } from "./recurring-templates-panel";
 import {
   computeHoldingValueTry,
   PortfolioAssetsTab,
@@ -94,6 +89,7 @@ export function FastFinanceHub({
     budgets,
     installmentPlans,
     holdings,
+    recurringTemplates,
     accountsSchemaReady,
     loading,
     currency,
@@ -116,19 +112,6 @@ export function FastFinanceHub({
   const [activeTab, setActiveTab] = useState<FastFinanceTab>(initialTab);
   const [cycleOffset, setCycleOffset] = useState(0);
   const [cyclePickerOpen, setCyclePickerOpen] = useState(false);
-  const [recurringTemplates, setRecurringTemplates] = useState<
-    RecurringTemplate[]
-  >([]);
-
-  useEffect(() => {
-    const syncTemplates = () => setRecurringTemplates(loadRecurringTemplates());
-    const timer = window.setTimeout(syncTemplates, 0);
-    const unsub = subscribeRecurringTemplates(syncTemplates);
-    return () => {
-      window.clearTimeout(timer);
-      unsub();
-    };
-  }, []);
 
   // Modallar
   const [addAccountOpen, setAddAccountOpen] = useState(false);
