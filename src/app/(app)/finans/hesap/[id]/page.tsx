@@ -478,27 +478,71 @@ export default function AccountDetailPage() {
             </Link>
           </div>
           <div className="divide-y divide-[var(--border-default)] rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)]">
-            {linkedInstallments.map((plan) => (
-              <div
-                key={plan.id}
-                className="flex items-center justify-between gap-3 px-4 py-3"
-              >
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-medium text-[var(--text-primary)]">
-                    {plan.description.replace(` · ${account.name}`, "")}
-                  </p>
-                  <p className="text-xs text-[var(--text-muted)]">
-                    {plan.paidCount}/{plan.installment_count} ödendi
-                    {plan.nextUnpaidDate
-                      ? ` · Sonraki: ${formatDateTr(plan.nextUnpaidDate)}`
-                      : " · Tamamlandı"}
-                  </p>
+            {linkedInstallments.map((plan) => {
+              const baseTitle = plan.description.replace(
+                ` · ${account.name}`,
+                ""
+              );
+              const nextPay = plan.payments.find((p) => !p.is_paid);
+              const monthlyAmount = nextPay?.amount ?? plan.monthly_amount;
+              const alreadyInCardTx = accountTx.some(
+                (t) =>
+                  t.type === "expense" &&
+                  t.title.startsWith(baseTitle) &&
+                  (t.note.startsWith("Aylık taksit") ||
+                    t.note.startsWith("Taksitli alışveriş"))
+              );
+              return (
+                <div
+                  key={plan.id}
+                  className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
+                >
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-medium text-[var(--text-primary)]">
+                      {baseTitle}
+                    </p>
+                    <p className="text-xs text-[var(--text-muted)]">
+                      {plan.paidCount}/{plan.installment_count} ödendi
+                      {plan.nextUnpaidDate
+                        ? ` · Sonraki: ${formatDateTr(plan.nextUnpaidDate)}`
+                        : " · Tamamlandı"}
+                      {" · "}Kalan:{" "}
+                      {formatCurrency(plan.remainingDebt, currency)}
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <div className="text-right tabular-nums">
+                      <p className="text-sm font-semibold text-[var(--danger)]">
+                        {formatCurrency(monthlyAmount, currency)}
+                      </p>
+                      <p className="text-[10px] text-[var(--text-muted)]">
+                        aylık
+                      </p>
+                    </div>
+                    {nextPay && !alreadyInCardTx && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          setSaving(true);
+                          await createTransaction({
+                            type: "expense",
+                            accountId: account.id,
+                            title: `${baseTitle} (${nextPay.installment_number}/${plan.installment_count} Taksit)`,
+                            note: `Aylık taksit · Toplam ${plan.installment_count} ay`,
+                            amount: nextPay.amount,
+                            transactionDate: getTodayIsoDate(),
+                          });
+                          setSaving(false);
+                        }}
+                        className="rounded-lg bg-[var(--accent-soft)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--accent-ink)] hover:opacity-90 cursor-pointer"
+                      >
+                        + Borca Ekle
+                      </button>
+                    )}
+                  </div>
                 </div>
-                <span className="shrink-0 text-sm font-semibold text-[var(--danger)] tabular-nums">
-                  {formatCurrency(plan.remainingDebt, currency)}
-                </span>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </section>
       )}

@@ -1851,29 +1851,27 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
               )
             : undefined;
 
-        const remainingInstallmentTotal =
-          Math.round(
-            rows
-              .filter((r) => !r.is_paid)
-              .reduce((s, r) => s + r.amount, 0) * 100
-          ) / 100;
+        const firstUnpaidRow = rows.find((r) => !r.is_paid);
+        const monthlyInstallmentAmount = firstUnpaidRow
+          ? Math.round(firstUnpaidRow.amount * 100) / 100
+          : 0;
 
         let nextTargetBal: number | null = null;
         let insertedInstallmentTx: TransactionRow | null = null;
-        if (targetAcc && remainingInstallmentTotal > 0) {
+        if (targetAcc && firstUnpaidRow && monthlyInstallmentAmount > 0) {
           nextTargetBal =
             targetAcc.account_type === "credit_card"
               ? Math.round(
-                  (targetAcc.balance + remainingInstallmentTotal) * 100
+                  (targetAcc.balance + monthlyInstallmentAmount) * 100
                 ) / 100
               : Math.round(
-                  (targetAcc.balance - remainingInstallmentTotal) * 100
+                  (targetAcc.balance - monthlyInstallmentAmount) * 100
                 ) / 100;
 
           const txDelta =
             targetAcc.account_type === "credit_card"
-              ? remainingInstallmentTotal
-              : -remainingInstallmentTotal;
+              ? monthlyInstallmentAmount
+              : -monthlyInstallmentAmount;
 
           const [, txRes] = await Promise.all([
             supabase
@@ -1888,9 +1886,9 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
                 account_id: targetAcc.id,
                 category_id: null,
                 type: "expense",
-                title: `${input.description.trim()} (${count} Taksit)`,
-                note: `Taksitli alışveriş · ${count} ay`,
-                amount: remainingInstallmentTotal,
+                title: `${input.description.trim()} (${firstUnpaidRow.installment_number}/${count} Taksit)`,
+                note: `Aylık taksit · Toplam ${count} ay`,
+                amount: monthlyInstallmentAmount,
                 signed_delta: txDelta,
                 transaction_date: input.startDate,
                 currency,
@@ -1937,8 +1935,8 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
         return {
           ok: true,
           message:
-            targetAcc && remainingInstallmentTotal > 0
-              ? `${count} taksitlik plan eklendi ve ${targetAcc.name} hesabına işlendi.`
+            targetAcc && monthlyInstallmentAmount > 0
+              ? `${count} taksitlik plan eklendi ve bu ayki taksit (${targetAcc.name}) işlendi.`
               : `${count} taksitlik ödeme planı eklendi.`,
         };
       },
@@ -2155,12 +2153,6 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
 
       const live = workspaceRef.current;
       const targetPlan = live.installmentPlans.find((p) => p.id === planId);
-      const remainingUnpaid =
-        Math.round(
-          live.installmentPayments
-            .filter((p) => p.plan_id === planId && !p.is_paid)
-            .reduce((s, p) => s + Number(p.amount || 0), 0) * 100
-        ) / 100;
 
       const sepIdx = targetPlan ? targetPlan.description.lastIndexOf(" · ") : -1;
       const linkedName =
@@ -2171,32 +2163,40 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
         ? live.accounts.find((a) => a.name === linkedName)
         : undefined;
 
-      let nextLinkedBal: number | null = null;
-      if (linkedAcc && remainingUnpaid > 0) {
-        nextLinkedBal =
-          linkedAcc.account_type === "credit_card"
-            ? Math.max(
-                Math.round((linkedAcc.balance - remainingUnpaid) * 100) / 100,
-                0
-              )
-            : Math.round((linkedAcc.balance + remainingUnpaid) * 100) / 100;
-      }
-
       const baseDesc =
         targetPlan && sepIdx !== -1
           ? targetPlan.description.slice(0, sepIdx).trim()
           : targetPlan?.description.trim() ?? "";
 
-      const matchingTx =
+      const matchingTxs =
         linkedAcc && baseDesc
-          ? live.transactions.find(
+          ? live.transactions.filter(
               (t) =>
                 t.account_id === linkedAcc.id &&
                 t.type === "expense" &&
-                t.note.startsWith("Taksitli alışveriş") &&
+                (t.note.startsWith("Aylık taksit") ||
+                  t.note.startsWith("Taksitli alışveriş")) &&
                 t.title.startsWith(baseDesc)
             )
-          : undefined;
+          : [];
+      const matchingTxIds = new Set(matchingTxs.map((t) => t.id));
+      const revertAmount =
+        matchingTxs.length > 0
+          ? Math.round(
+              matchingTxs.reduce((s, t) => s + Number(t.amount || 0), 0) * 100
+            ) / 100
+          : 0;
+
+      let nextLinkedBal: number | null = null;
+      if (linkedAcc && revertAmount > 0) {
+        nextLinkedBal =
+          linkedAcc.account_type === "credit_card"
+            ? Math.max(
+                Math.round((linkedAcc.balance - revertAmount) * 100) / 100,
+                0
+              )
+            : Math.round((linkedAcc.balance + revertAmount) * 100) / 100;
+      }
 
       commitWorkspace((prev) => ({
         ...prev,
@@ -2206,9 +2206,10 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
                 a.id === linkedAcc.id ? { ...a, balance: nextLinkedBal } : a
               )
             : prev.accounts,
-        transactions: matchingTx
-          ? prev.transactions.filter((t) => t.id !== matchingTx.id)
-          : prev.transactions,
+        transactions:
+          matchingTxIds.size > 0
+            ? prev.transactions.filter((t) => !matchingTxIds.has(t.id))
+            : prev.transactions,
         installmentPlans: prev.installmentPlans.filter((p) => p.id !== planId),
         installmentPayments: prev.installmentPayments.filter(
           (p) => p.plan_id !== planId
@@ -2222,12 +2223,12 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
           .eq("id", planId)
           .eq("user_id", user.id),
       ];
-      if (matchingTx) {
+      for (const mtx of matchingTxs) {
         ops.push(
           supabase
             .from("transactions")
             .delete()
-            .eq("id", matchingTx.id)
+            .eq("id", mtx.id)
             .eq("user_id", user.id)
         );
       }
@@ -2245,7 +2246,7 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
       return {
         ok: true,
         message:
-          linkedAcc && remainingUnpaid > 0
+          linkedAcc && revertAmount > 0
             ? `Taksit planı silindi ve ${linkedAcc.name} bakiyesinden düşüldü.`
             : "Taksit planı silindi.",
       };
