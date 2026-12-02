@@ -21,12 +21,16 @@ import {
   Info,
   ChevronLeft,
   ChevronRight,
+  Search,
+  RefreshCw,
 } from "lucide-react";
 import { APP_CONFIG } from "@/core/config/app";
 import type { AppModuleId } from "@/core/config/modules";
 import { useTheme } from "@/components/theme-provider";
 import { useAppData } from "@/core/store/app-data-provider";
 import { CustomizePanelModal } from "@/components/customize-panel-modal";
+import { QuickSearchModal } from "@/components/quick-search-modal";
+import { NotificationCenter } from "@/modules/notifications/components/notification-center";
 import { TopDutyBanner } from "@/modules/shifts/components/top-duty-banner";
 
 interface NavItemDef {
@@ -127,9 +131,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const { resolvedTheme, setTheme } = useTheme();
-  const { user, profile, visibleModules, moduleOrder, updateTheme, signOut } =
-    useAppData();
+  const {
+    user,
+    profile,
+    visibleModules,
+    moduleOrder,
+    updateTheme,
+    signOut,
+    refreshAll,
+  } = useAppData();
   const [customizeOpen, setCustomizeOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [pullDistance, setPullDistance] = useState(0);
+  const [isRefreshing, setIsRefreshing] = useState(false);
 
   const mainRef = useRef<HTMLElement | null>(null);
   const swipeStartRef = useRef<{
@@ -138,6 +152,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     time: number;
     locked: "horizontal" | "vertical" | null;
     blocked: boolean;
+    atTop: boolean;
   } | null>(null);
   const [dragOffsetX, setDragOffsetX] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
@@ -154,6 +169,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const exitingDir =
     exitingState?.path === pathname ? exitingState.dir : null;
   const enterDir = enterState?.path === pathname ? enterState.dir : null;
+
+  useEffect(() => {
+    function handleKeyDown(e: KeyboardEvent) {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setSearchOpen((prev) => !prev);
+      }
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, []);
 
   useEffect(() => {
     if (profile?.theme) {
@@ -210,7 +236,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const handleTouchStart = useCallback(
     (e: React.TouchEvent<HTMLElement>) => {
-      if (currentNavIndex === -1 || e.touches.length !== 1 || customizeOpen) {
+      if (e.touches.length !== 1 || customizeOpen || searchOpen) {
         swipeStartRef.current = null;
         return;
       }
@@ -225,9 +251,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         time: Date.now(),
         locked: null,
         blocked,
+        atTop: typeof window !== "undefined" ? window.scrollY <= 2 : false,
       };
     },
-    [currentNavIndex, customizeOpen]
+    [customizeOpen, searchOpen]
   );
 
   const handleTouchMove = useCallback(
@@ -241,13 +268,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       if (start.locked === null) {
         if (Math.abs(dx) < 12 && Math.abs(dy) < 12) return;
-        if (Math.abs(dx) > Math.abs(dy) * 1.2) {
+        if (currentNavIndex !== -1 && Math.abs(dx) > Math.abs(dy) * 1.2) {
           start.locked = "horizontal";
           setIsDragging(true);
         } else {
           start.locked = "vertical";
-          return;
         }
+      }
+
+      if (start.locked === "vertical") {
+        if (start.atTop && dy > 16 && window.scrollY <= 2 && !isRefreshing) {
+          setPullDistance(Math.min(92, (dy - 16) * 0.45));
+        } else if (pullDistance > 0 && dy <= 0) {
+          setPullDistance(0);
+        }
+        return;
       }
 
       if (start.locked !== "horizontal") return;
@@ -258,13 +293,30 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       const clamped = Math.max(-maxOffset, Math.min(maxOffset, dx * factor));
       setDragOffsetX(clamped);
     },
-    [nextNavItem, prevNavItem]
+    [currentNavIndex, isRefreshing, nextNavItem, prevNavItem, pullDistance]
   );
 
   const handleTouchEnd = useCallback(
     (e: React.TouchEvent<HTMLElement>) => {
       const start = swipeStartRef.current;
       swipeStartRef.current = null;
+
+      if (start?.locked === "vertical") {
+        if (pullDistance >= 60 && !isRefreshing) {
+          setIsRefreshing(true);
+          setPullDistance(48);
+          void Promise.all([refreshAll(), Promise.resolve(router.refresh())]).finally(() => {
+            window.setTimeout(() => {
+              setIsRefreshing(false);
+              setPullDistance(0);
+            }, 350);
+          });
+        } else {
+          setPullDistance(0);
+        }
+        return;
+      }
+
       if (!start || start.blocked || start.locked !== "horizontal") {
         setIsDragging(false);
         setDragOffsetX(0);
@@ -303,13 +355,22 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       setIsDragging(false);
       setDragOffsetX(0);
     },
-    [nextNavItem, pathname, prevNavItem, router]
+    [
+      isRefreshing,
+      nextNavItem,
+      pathname,
+      prevNavItem,
+      pullDistance,
+      refreshAll,
+      router,
+    ]
   );
 
   const handleTouchCancel = useCallback(() => {
     swipeStartRef.current = null;
     setIsDragging(false);
     setDragOffsetX(0);
+    setPullDistance(0);
   }, []);
 
   const swipePreviewTarget =
@@ -371,6 +432,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
           <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
             <button
+              type="button"
+              onClick={() => setSearchOpen(true)}
+              aria-label="Hızlı Arama"
+              title="Hızlı Arama (⌘K)"
+              className="rounded-xl border border-[var(--border-default)] p-2 text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] cursor-pointer"
+            >
+              <Search className="h-3.5 w-3.5" />
+            </button>
+
+            <NotificationCenter />
+
+            <button
               id="btn-customize-shell"
               type="button"
               onClick={() => setCustomizeOpen(true)}
@@ -387,7 +460,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               prefetch
               aria-label="Hakkında"
               title="Hakkında"
-              className={`rounded-xl border p-2 transition-colors ${
+              className={`hidden rounded-xl border p-2 transition-colors sm:inline-flex ${
                 pathname === "/hakkinda"
                   ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-ink)]"
                   : "border-[var(--border-default)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
@@ -441,6 +514,33 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </header>
 
       <TopDutyBanner />
+
+      {/* Aşağı Çekerek Yenileme (Pull-to-Refresh) Göstergesi */}
+      {(pullDistance > 8 || isRefreshing) && (
+        <div
+          aria-live="polite"
+          style={{
+            height: `${Math.max(36, pullDistance)}px`,
+          }}
+          className="flex items-center justify-center gap-2 overflow-hidden text-xs font-medium text-[var(--accent)] transition-all duration-150 md:hidden"
+        >
+          <RefreshCw
+            className={`h-4 w-4 ${isRefreshing ? "animate-spin" : ""}`}
+            style={
+              isRefreshing
+                ? undefined
+                : { transform: `rotate(${Math.min(180, pullDistance * 3)}deg)` }
+            }
+          />
+          <span>
+            {isRefreshing
+              ? "Veriler yenileniyor..."
+              : pullDistance >= 60
+                ? "Yenilemek için bırakın"
+                : "Yenilemek için çekin"}
+          </span>
+        </div>
+      )}
 
       {/* Kaydırma sırasında hedef sayfa göstergesi (Mobil) */}
       {swipePreviewTarget && (
@@ -530,6 +630,34 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
       </footer>
 
+      {/* Mobil Sayfa Noktaları (Swipe Dots) */}
+      {activeNavItems.length > 1 && currentNavIndex !== -1 && (
+        <div
+          aria-label="Sayfa sırası"
+          className="fixed inset-x-0 bottom-[calc(3.65rem+env(safe-area-inset-bottom))] z-20 flex justify-center pointer-events-none md:hidden"
+        >
+          <div className="pointer-events-auto flex items-center gap-1.5 rounded-full border border-[var(--border-default)]/70 bg-[var(--bg-surface)]/80 px-2.5 py-1 shadow-xs backdrop-blur-md">
+            {activeNavItems.map((item, idx) => {
+              const isCurrent = idx === currentNavIndex;
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  prefetch
+                  aria-label={item.label}
+                  title={item.label}
+                  className={`h-1.5 rounded-full transition-all duration-200 ${
+                    isCurrent
+                      ? "w-4 bg-[var(--accent)]"
+                      : "w-1.5 bg-[var(--text-muted)]/40 hover:bg-[var(--text-muted)]"
+                  }`}
+                />
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {/* Mobil Alt Gezinme Çubuğu (iPhone Safe-Area Uyumlu Liquid Glass Dock) */}
       <nav
         aria-label="Mobil Menü"
@@ -563,6 +691,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <CustomizePanelModal
         open={customizeOpen}
         onClose={() => setCustomizeOpen(false)}
+      />
+      <QuickSearchModal
+        open={searchOpen}
+        onClose={() => setSearchOpen(false)}
       />
     </div>
   );

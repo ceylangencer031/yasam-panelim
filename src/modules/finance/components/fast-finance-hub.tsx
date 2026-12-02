@@ -22,6 +22,7 @@ import {
   Camera,
   Coins,
   Pencil,
+  FileSpreadsheet,
 } from "lucide-react";
 import { useAppData } from "@/core/store/app-data-provider";
 import {
@@ -36,10 +37,12 @@ import {
   formatDateTr,
   getTodayIsoDate,
 } from "@/modules/finance/format";
+import { exportFinanceWorkbook } from "@/modules/finance/export-excel";
 import { MarketsStrip } from "@/modules/markets/components/markets-strip";
 import { AccountIconBadge } from "./account-icon";
 import { FastInstallmentsTab } from "./fast-installments-tab";
 import { FinanceScreenshotModal } from "./finance-screenshot-modal";
+import { RecurringTemplatesPanel } from "./recurring-templates-panel";
 import {
   computeHoldingValueTry,
   PortfolioAssetsTab,
@@ -708,6 +711,8 @@ export function FastFinanceHub({
       {/* SEKME 2: İŞLEMLER */}
       {activeTab === "transactions" && (
         <div className="space-y-4">
+          <RecurringTemplatesPanel />
+
           <div className="flex flex-wrap items-center gap-2">
             <div className="relative flex-1 min-w-44">
               <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]" />
@@ -743,6 +748,23 @@ export function FastFinanceHub({
               <option value="transfer">Transfer</option>
               <option value="reconciliation">Mutabakat</option>
             </select>
+            <button
+              type="button"
+              onClick={() =>
+                exportFinanceWorkbook({
+                  cycleLabel: cycle.label,
+                  transactions: computed.dateGroups.flatMap((g) => g.items),
+                  accounts,
+                  categories,
+                  installmentPlans,
+                })
+              }
+              title="Dönem işlemlerini Excel (.xlsx) olarak indir"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 py-2.5 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
+            >
+              <FileSpreadsheet className="h-4 w-4 text-emerald-500" />
+              Excel
+            </button>
           </div>
 
           {computed.dateGroups.length === 0 ? (
@@ -938,9 +960,31 @@ export function FastFinanceHub({
       {activeTab === "reports" && (
         <div className="grid gap-5 lg:grid-cols-2">
           <section className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-5 space-y-4">
-            <h2 className="text-sm font-semibold text-[var(--text-primary)]">
-              Kategori Dağılımı ({cycle.label})
-            </h2>
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-sm font-semibold text-[var(--text-primary)]">
+                Kategori Dağılımı ({cycle.label})
+              </h2>
+              <button
+                type="button"
+                onClick={() =>
+                  exportFinanceWorkbook({
+                    cycleLabel: cycle.label,
+                    transactions: transactions.filter(
+                      (t) =>
+                        t.transaction_date >= cycle.startDate &&
+                        t.transaction_date <= cycle.endDate
+                    ),
+                    accounts,
+                    categories,
+                    installmentPlans,
+                  })
+                }
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-default)] bg-[var(--bg-page)] px-2.5 py-1.5 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
+              >
+                <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-500" />
+                Excel İndir
+              </button>
+            </div>
             {computed.categoryBreakdown.length === 0 ? (
               <p className="text-sm text-[var(--text-muted)]">
                 Bu dönemde harcama kaydı yok.
