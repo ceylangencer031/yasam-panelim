@@ -977,7 +977,7 @@ export function FastFinanceHub({
                       </div>
                       <span
                         className={`shrink-0 text-base font-semibold tabular-nums ${
-                          isCard
+                          isCard || acc.balance < 0
                             ? "text-[var(--danger)]"
                             : "text-[var(--text-primary)]"
                         }`}
