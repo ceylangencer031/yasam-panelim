@@ -89,6 +89,8 @@ export function FastFinanceHub({
     loading,
     currency,
     cycleStartDay,
+    privacyMode: hideBalances,
+    togglePrivacyMode,
     updateCycleStartDay,
     createAccount,
     createTransaction,
@@ -104,7 +106,6 @@ export function FastFinanceHub({
 
   const [activeTab, setActiveTab] = useState<FastFinanceTab>(initialTab);
   const [cycleOffset, setCycleOffset] = useState(0);
-  const [hideBalances, setHideBalances] = useState(false);
   const [cyclePickerOpen, setCyclePickerOpen] = useState(false);
 
   // Modallar
@@ -597,7 +598,7 @@ export function FastFinanceHub({
                 </h2>
                 <button
                   type="button"
-                  onClick={() => setHideBalances((v) => !v)}
+                  onClick={togglePrivacyMode}
                   aria-label="Bakiyeleri gizle"
                   className="rounded-full p-1.5 text-[var(--accent)] hover:bg-[var(--bg-subtle)] cursor-pointer"
                 >

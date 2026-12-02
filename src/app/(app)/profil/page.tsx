@@ -1,6 +1,7 @@
 "use client";
 
 import { useAppData } from "@/core/store/app-data-provider";
+import { BackupAndSecurityPanel } from "@/modules/auth/components/backup-and-security-panel";
 import { ProfileEditor } from "@/modules/auth/components/profile-editor";
 
 export default function ProfilePage() {
@@ -33,6 +34,8 @@ export default function ProfilePage() {
         profile={profile}
         locations={locations}
       />
+
+      <BackupAndSecurityPanel />
     </div>
   );
 }

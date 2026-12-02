@@ -11,6 +11,13 @@ import {
 } from "react";
 import { useRouter } from "next/navigation";
 import { createBrowserSupabaseClient } from "@/core/supabase/client";
+import {
+  enqueueOfflineTodo,
+  enqueueOfflineTransaction,
+  getOfflineQueue,
+  removeOfflineQueueItem,
+  subscribeOfflineQueue,
+} from "@/core/offline/offline-queue";
 import type {
   CurrencyCode,
   ExpenseCategoryRow,
@@ -103,6 +110,23 @@ interface AppDataContextValue {
   accountsSchemaReady: boolean;
   loading: boolean;
   syncing: boolean;
+  isOnline: boolean;
+  pendingOfflineCount: number;
+  isSyncingOffline: boolean;
+  syncOfflineQueue: () => Promise<number>;
+  privacyMode: boolean;
+  setPrivacyMode: (val: boolean) => void;
+  togglePrivacyMode: () => void;
+  restoreBackupPayload: (patch: {
+    todos?: TodoItem[];
+    shiftSchedules?: ShiftSchedule[];
+    shiftSettings?: ShiftSettings;
+    chiefSchedules?: DutyChiefSchedule[];
+    holdings?: InvestmentHolding[];
+    cards?: ProfileRow["dashboard_layout"]["cards"];
+    theme?: ThemePreference;
+    cycleStartDay?: number;
+  }) => Promise<void>;
   currency: CurrencyCode;
   cycleStartDay: number;
   visibleModules: ModuleVisibilityMap;
@@ -306,6 +330,65 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
   const workspaceRef = useRef<CachedWorkspace>(EMPTY_CACHE);
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
+  const [isOnline, setIsOnline] = useState<boolean>(() =>
+    typeof navigator === "undefined" ? true : navigator.onLine
+  );
+  const [pendingOfflineCount, setPendingOfflineCount] = useState<number>(() =>
+    getOfflineQueue().length
+  );
+  const [isSyncingOffline, setIsSyncingOffline] = useState(false);
+  const [privacyMode, setPrivacyModeState] = useState<boolean>(() => {
+    if (typeof window === "undefined") return false;
+    try {
+      return window.localStorage.getItem("yonetim_privacy_mode_v1") === "1";
+    } catch {
+      return false;
+    }
+  });
+
+  const setPrivacyMode = useCallback((val: boolean) => {
+    setPrivacyModeState(val);
+    if (typeof window !== "undefined") {
+      try {
+        window.localStorage.setItem("yonetim_privacy_mode_v1", val ? "1" : "0");
+      } catch {
+        // ignore
+      }
+    }
+  }, []);
+
+  const togglePrivacyMode = useCallback(() => {
+    setPrivacyModeState((prev) => {
+      const next = !prev;
+      if (typeof window !== "undefined") {
+        try {
+          window.localStorage.setItem(
+            "yonetim_privacy_mode_v1",
+            next ? "1" : "0"
+          );
+        } catch {
+          // ignore
+        }
+      }
+      return next;
+    });
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const handleOnline = () => setIsOnline(true);
+    const handleOffline = () => setIsOnline(false);
+    const unsubQueue = subscribeOfflineQueue(() => {
+      setPendingOfflineCount(getOfflineQueue().length);
+    });
+    window.addEventListener("online", handleOnline);
+    window.addEventListener("offline", handleOffline);
+    return () => {
+      window.removeEventListener("online", handleOnline);
+      window.removeEventListener("offline", handleOffline);
+      unsubQueue();
+    };
+  }, []);
 
   const supabase = useMemo(() => createBrowserSupabaseClient(), []);
 
@@ -654,9 +737,35 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
         createdAt: new Date().toISOString(),
         doneAt: null,
       };
+      if (typeof navigator !== "undefined" && !navigator.onLine) {
+        enqueueOfflineTodo({
+          listType: input.listType,
+          title: cleanTitle,
+          dueDate: input.dueDate ?? null,
+          dueTime: input.dueTime ?? null,
+        });
+        commitWorkspace((prev) => {
+          if (!prev.profile) return prev;
+          const rawLayout = (prev.profile.dashboard_layout ?? {}) as Record<
+            string,
+            unknown
+          >;
+          return {
+            ...prev,
+            profile: {
+              ...prev.profile,
+              dashboard_layout: {
+                ...rawLayout,
+                todos: [newItem, ...todos],
+              } as unknown as ProfileRow["dashboard_layout"],
+            },
+          };
+        });
+        return;
+      }
       await persistLayoutPatch({ todos: [newItem, ...todos] });
     },
-    [todos, persistLayoutPatch]
+    [todos, persistLayoutPatch, commitWorkspace]
   );
 
   const toggleTodo = useCallback(
@@ -1145,6 +1254,47 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
           input.title?.trim() ||
           cat?.name ||
           (isExpense ? "Genel" : "Genel Gelir");
+
+        if (typeof navigator !== "undefined" && !navigator.onLine) {
+          enqueueOfflineTransaction({
+            type: input.type,
+            accountId: acc.id,
+            toAccountId: input.toAccountId ?? null,
+            categoryId: input.categoryId ?? null,
+            title: resolvedTitle,
+            note: input.note?.trim() ?? "",
+            amount: input.amount,
+            transactionDate: input.transactionDate,
+          });
+          const tempTx: TransactionRow = {
+            id: `offline_tx_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            user_id: user.id,
+            account_id: acc.id,
+            to_account_id: null,
+            category_id: input.categoryId || null,
+            type: isExpense ? "expense" : "income",
+            title: resolvedTitle,
+            note: input.note?.trim() ?? "",
+            amount: input.amount,
+            signed_delta: delta,
+            transaction_date: input.transactionDate,
+            currency,
+            created_at: new Date().toISOString(),
+          };
+          commitWorkspace((prev) => ({
+            ...prev,
+            accounts: prev.accounts.map((a) =>
+              a.id === acc.id
+                ? { ...a, balance: nextBal, cycle_paid_amount: nextPaid }
+                : a
+            ),
+            transactions: [tempTx, ...prev.transactions],
+          }));
+          return {
+            ok: true,
+            message: "Çevrimdışı kuyruğa alındı — bağlantı gelince eşitlenecek.",
+          };
+        }
 
         const { data: inserted, error } = await supabase
           .from("transactions")
@@ -2003,6 +2153,105 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     });
   }, [workspace.installmentPlans, workspace.installmentPayments]);
 
+  const syncOfflineQueue = useCallback(async (): Promise<number> => {
+    if (
+      !user ||
+      (typeof navigator !== "undefined" && !navigator.onLine) ||
+      isSyncingOffline
+    ) {
+      return 0;
+    }
+    const queue = getOfflineQueue();
+    if (queue.length === 0) return 0;
+
+    setIsSyncingOffline(true);
+    let syncedCount = 0;
+    try {
+      for (const item of queue) {
+        if (item.kind === "todo") {
+          const newItem: TodoItem = {
+            id:
+              typeof crypto !== "undefined" && crypto.randomUUID
+                ? crypto.randomUUID()
+                : `todo_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+            listType: item.payload.listType,
+            title: item.payload.title,
+            dueDate: item.payload.dueDate ?? null,
+            dueTime: item.payload.dueTime ?? null,
+            isDone: false,
+            createdAt: item.createdAt,
+            doneAt: null,
+          };
+          const nextTodos = [
+            newItem,
+            ...todos.filter((t) => t.title !== item.payload.title),
+          ];
+          await persistLayoutPatch({ todos: nextTodos });
+          removeOfflineQueueItem(item.id);
+          syncedCount += 1;
+        } else if (item.kind === "transaction") {
+          const res = await createTransaction(item.payload);
+          if (res.ok) {
+            removeOfflineQueueItem(item.id);
+            syncedCount += 1;
+          }
+        }
+      }
+      if (syncedCount > 0) {
+        await fetchWorkspace(user.id);
+      }
+    } finally {
+      setIsSyncingOffline(false);
+    }
+    return syncedCount;
+  }, [
+    user,
+    isSyncingOffline,
+    todos,
+    persistLayoutPatch,
+    createTransaction,
+    fetchWorkspace,
+  ]);
+
+  useEffect(() => {
+    if (!user || !isOnline) return;
+    if (getOfflineQueue().length === 0) return;
+    const timer = window.setTimeout(() => {
+      void syncOfflineQueue();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [user, isOnline, syncOfflineQueue]);
+
+  const restoreBackupPayload: AppDataContextValue["restoreBackupPayload"] =
+    useCallback(
+      async (patch) => {
+        if (!user) return;
+        const layoutPatch: Parameters<typeof persistLayoutPatch>[0] = {};
+        if (patch.todos) layoutPatch.todos = patch.todos;
+        if (patch.shiftSchedules) {
+          layoutPatch.shiftSchedules = patch.shiftSchedules;
+        }
+        if (patch.shiftSettings) layoutPatch.shiftSettings = patch.shiftSettings;
+        if (patch.chiefSchedules) {
+          layoutPatch.chiefSchedules = patch.chiefSchedules;
+        }
+        if (patch.holdings) layoutPatch.holdings = patch.holdings;
+        if (patch.cards) layoutPatch.cards = patch.cards;
+
+        if (Object.keys(layoutPatch).length > 0) {
+          await persistLayoutPatch(layoutPatch);
+        }
+        if (patch.theme) {
+          await updateTheme(patch.theme);
+        }
+        if (typeof patch.cycleStartDay === "number") {
+          await updateCycleStartDay(patch.cycleStartDay);
+        }
+        await fetchWorkspace(user.id);
+      },
+      [user, persistLayoutPatch, updateTheme, updateCycleStartDay, fetchWorkspace]
+    );
+
   const value: AppDataContextValue = {
     user,
     profile: workspace.profile,
@@ -2016,6 +2265,14 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     accountsSchemaReady: workspace.accountsSchemaReady,
     loading,
     syncing,
+    isOnline,
+    pendingOfflineCount,
+    isSyncingOffline,
+    syncOfflineQueue,
+    privacyMode,
+    setPrivacyMode,
+    togglePrivacyMode,
+    restoreBackupPayload,
     currency,
     cycleStartDay,
     visibleModules,

@@ -23,6 +23,9 @@ import {
   ChevronRight,
   Search,
   RefreshCw,
+  Eye,
+  EyeOff,
+  WifiOff,
 } from "lucide-react";
 import { APP_CONFIG } from "@/core/config/app";
 import type { AppModuleId } from "@/core/config/modules";
@@ -30,6 +33,8 @@ import { useTheme } from "@/components/theme-provider";
 import { useAppData } from "@/core/store/app-data-provider";
 import { CustomizePanelModal } from "@/components/customize-panel-modal";
 import { QuickSearchModal } from "@/components/quick-search-modal";
+import { QuickActionFab } from "@/components/quick-action-fab";
+import { PinLockOverlay } from "@/components/pin-lock-overlay";
 import { NotificationCenter } from "@/modules/notifications/components/notification-center";
 import { TopDutyBanner } from "@/modules/shifts/components/top-duty-banner";
 
@@ -139,6 +144,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     updateTheme,
     signOut,
     refreshAll,
+    isOnline,
+    pendingOfflineCount,
+    isSyncingOffline,
+    syncOfflineQueue,
+    privacyMode,
+    togglePrivacyMode,
   } = useAppData();
   const [customizeOpen, setCustomizeOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -433,6 +444,24 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
             <button
               type="button"
+              onClick={togglePrivacyMode}
+              aria-label={privacyMode ? "Bakiyeleri Göster" : "Gizli Mod (Bakiyeleri Gizle)"}
+              title={privacyMode ? "Gizli Mod Açık" : "Bakiyeleri Gizle"}
+              className={`rounded-xl border p-2 transition-colors cursor-pointer ${
+                privacyMode
+                  ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-ink)]"
+                  : "border-[var(--border-default)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+              }`}
+            >
+              {privacyMode ? (
+                <EyeOff className="h-3.5 w-3.5" />
+              ) : (
+                <Eye className="h-3.5 w-3.5" />
+              )}
+            </button>
+
+            <button
+              type="button"
               onClick={() => setSearchOpen(true)}
               aria-label="Hızlı Arama"
               title="Hızlı Arama (⌘K)"
@@ -514,6 +543,31 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </header>
 
       <TopDutyBanner />
+
+      {/* Çevrimdışı / Eşitleme Durum Çubuğu */}
+      {(!isOnline || pendingOfflineCount > 0) && (
+        <div className="border-b border-amber-500/25 bg-amber-500/10 px-4 py-1.5 text-center text-xs font-medium text-amber-700 dark:text-amber-300">
+          <div className="mx-auto flex max-w-5xl items-center justify-center gap-2">
+            <WifiOff className="h-3.5 w-3.5 shrink-0" />
+            <span>
+              {!isOnline
+                ? `Çevrimdışı mod${pendingOfflineCount > 0 ? ` · ${pendingOfflineCount} işlem kuyrukta` : ""}`
+                : isSyncingOffline
+                  ? `${pendingOfflineCount} çevrimdışı işlem eşitleniyor...`
+                  : `${pendingOfflineCount} bekleyen çevrimdışı işlem`}
+            </span>
+            {isOnline && pendingOfflineCount > 0 && !isSyncingOffline && (
+              <button
+                type="button"
+                onClick={() => void syncOfflineQueue()}
+                className="rounded-md bg-amber-500/20 px-2 py-0.5 text-[11px] font-semibold hover:bg-amber-500/30 cursor-pointer"
+              >
+                Şimdi Eşitle
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Aşağı Çekerek Yenileme (Pull-to-Refresh) Göstergesi */}
       {(pullDistance > 8 || isRefreshing) && (
@@ -696,6 +750,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         open={searchOpen}
         onClose={() => setSearchOpen(false)}
       />
+      <QuickActionFab />
+      <PinLockOverlay />
     </div>
   );
 }

@@ -14,7 +14,6 @@ import {
   X,
 } from "lucide-react";
 import {
-  triggerBrowserNotification,
   useNotifications,
   type NotificationCategory,
 } from "../use-notifications";
@@ -44,6 +43,9 @@ export function NotificationCenter() {
     updatePrefs,
     permission,
     requestPermission,
+    pushSubscribed,
+    subscribeWebPush,
+    sendTestNotification,
     dismissNotification,
     clearAllNotifications,
   } = useNotifications();
@@ -65,9 +67,10 @@ export function NotificationCenter() {
   async function handleEnablePush() {
     const res = await requestPermission();
     if (res === "granted") {
-      await triggerBrowserNotification({
+      await subscribeWebPush();
+      await sendTestNotification({
         title: "Yönetim Bildirimleri Aktif",
-        body: "Yaklaşan taksit, bütçe, nöbet ve görev hatırlatmaları artık bildirilecek.",
+        body: "Yaklaşan kredi kartı, taksit, bütçe, nöbet ve görev hatırlatmaları artık bildirilecek.",
         url: "/panel",
         tag: "yonetim-welcome",
       });
@@ -75,7 +78,10 @@ export function NotificationCenter() {
   }
 
   async function handleSendTest() {
-    const ok = await triggerBrowserNotification({
+    if (!pushSubscribed) {
+      await subscribeWebPush();
+    }
+    const ok = await sendTestNotification({
       title: "Yönetim — Test Bildirimi",
       body:
         notifications[0]?.title ||
@@ -153,7 +159,9 @@ export function NotificationCenter() {
             {permission === "granted" ? (
               <>
                 <span className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
-                  Cihaz bildirimleri açık
+                  {pushSubscribed
+                    ? "Web Push (VAPID) aktif"
+                    : "Cihaz bildirimleri açık"}
                 </span>
                 <button
                   type="button"
