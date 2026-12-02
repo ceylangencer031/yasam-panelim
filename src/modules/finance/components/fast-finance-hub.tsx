@@ -382,6 +382,12 @@ export function FastFinanceHub({
 
     const otherDebtsTotal =
       Math.round((totalDebts - creditCardDebtTotal) * 100) / 100;
+    const grandTotalDebts =
+      Math.round((totalDebts + totalInstallmentsRemaining) * 100) / 100;
+    const remainingInstallmentsCount = installmentPlans.reduce(
+      (sum, p) => sum + p.remainingCount,
+      0
+    );
     const netAfterFullObligations =
       Math.round((liquidCashAssets - totalDebts) * 100) / 100;
     const netAfterMinObligations =
@@ -393,6 +399,8 @@ export function FastFinanceHub({
       totalAssets,
       liquidCashAssets,
       totalDebts,
+      grandTotalDebts,
+      remainingInstallmentsCount,
       creditCardDebtTotal,
       otherDebtsTotal,
       creditCardMinTotal: Math.round(creditCardMinTotal * 100) / 100,
@@ -726,7 +734,13 @@ export function FastFinanceHub({
                 </span>
               </div>
               <p className="mt-2 text-base font-bold text-rose-600 dark:text-rose-400 tabular-nums">
-                {mask(computed.totalDebts)}
+                {mask(computed.grandTotalDebts)}
+              </p>
+              <p className="mt-0.5 text-[10px] text-[var(--text-muted)] tabular-nums">
+                Banka/Kart: {mask(computed.totalDebts)}
+                {computed.totalInstallmentsRemaining > 0
+                  ? ` · Taksit: ${mask(computed.totalInstallmentsRemaining)}`
+                  : ""}
               </p>
             </div>
 
@@ -746,6 +760,11 @@ export function FastFinanceHub({
               <p className="mt-2 text-base font-bold text-[var(--text-primary)] tabular-nums">
                 {mask(computed.totalInstallmentsRemaining)}
               </p>
+              {computed.remainingInstallmentsCount > 0 && (
+                <p className="mt-0.5 text-[10px] text-[var(--text-muted)]">
+                  {computed.remainingInstallmentsCount} kalan taksit
+                </p>
+              )}
             </button>
 
             <button
