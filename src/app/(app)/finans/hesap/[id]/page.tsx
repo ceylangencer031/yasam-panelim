@@ -485,7 +485,7 @@ export default function AccountDetailPage() {
               );
               const nextPay = plan.payments.find((p) => !p.is_paid);
               const monthlyAmount = nextPay?.amount ?? plan.monthly_amount;
-              const alreadyInCardTx = accountTx.some(
+              const linkedCardTx = accountTx.find(
                 (t) =>
                   t.type === "expense" &&
                   t.title.startsWith(baseTitle) &&
@@ -519,25 +519,41 @@ export default function AccountDetailPage() {
                         aylık
                       </p>
                     </div>
-                    {nextPay && !alreadyInCardTx && (
+                    {linkedCardTx ? (
                       <button
                         type="button"
+                        disabled={saving}
                         onClick={async () => {
                           setSaving(true);
-                          await createTransaction({
-                            type: "expense",
-                            accountId: account.id,
-                            title: `${baseTitle} (${nextPay.installment_number}/${plan.installment_count} Taksit)`,
-                            note: `Aylık taksit · Toplam ${plan.installment_count} ay`,
-                            amount: nextPay.amount,
-                            transactionDate: getTodayIsoDate(),
-                          });
+                          await deleteTransaction(linkedCardTx.id);
                           setSaving(false);
                         }}
-                        className="rounded-lg bg-[var(--accent-soft)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--accent-ink)] hover:opacity-90 cursor-pointer"
+                        className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 py-1.5 text-[11px] font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-500/20 disabled:opacity-50 cursor-pointer"
                       >
-                        + Borca Ekle
+                        Borcu Kaldır
                       </button>
+                    ) : (
+                      nextPay && (
+                        <button
+                          type="button"
+                          disabled={saving}
+                          onClick={async () => {
+                            setSaving(true);
+                            await createTransaction({
+                              type: "expense",
+                              accountId: account.id,
+                              title: `${baseTitle} (${nextPay.installment_number}/${plan.installment_count} Taksit)`,
+                              note: `Aylık taksit · Toplam ${plan.installment_count} ay`,
+                              amount: nextPay.amount,
+                              transactionDate: getTodayIsoDate(),
+                            });
+                            setSaving(false);
+                          }}
+                          className="rounded-lg bg-[var(--accent-soft)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--accent-ink)] hover:opacity-90 disabled:opacity-50 cursor-pointer"
+                        >
+                          + Borca Ekle
+                        </button>
+                      )
                     )}
                   </div>
                 </div>
