@@ -192,15 +192,15 @@ body {
 }
 
 [data-ui-style="ios"] .ios-page-enter {
-  animation: iosPageIn 0.34s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: iosPageIn 0.34s cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 
 .swipe-enter-from-right {
-  animation: swipeSlideFromRight 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: swipeSlideFromRight 0.28s cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 
 .swipe-enter-from-left {
-  animation: swipeSlideFromLeft 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: swipeSlideFromLeft 0.28s cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 
 [data-ui-style="ios"] .ios-glass-bar {
