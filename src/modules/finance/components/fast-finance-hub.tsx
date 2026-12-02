@@ -23,6 +23,10 @@ import {
   Coins,
   Pencil,
   FileSpreadsheet,
+  CreditCard,
+  Repeat,
+  TrendingUp,
+  ArrowDownRight,
 } from "lucide-react";
 import { useAppData } from "@/core/store/app-data-provider";
 import {
@@ -216,12 +220,23 @@ export function FastFinanceHub({
     });
 
     let totalAssets = holdingsTotalTry;
+    let liquidCashAssets = 0;
     let totalDebts = 0;
+    let creditCardDebtTotal = 0;
+    let creditCardMinTotal = 0;
+    const todayIsoForCards = getTodayIsoDate();
     for (const acc of accounts) {
       if (acc.account_type === "credit_card") {
-        totalDebts += Math.max(acc.balance, 0);
+        const cardDebt = Math.max(acc.balance, 0);
+        totalDebts += cardDebt;
+        creditCardDebtTotal += cardDebt;
+        const info = getCreditCardReminderInfo(acc, todayIsoForCards);
+        if (info) {
+          creditCardMinTotal += info.minimumPaymentAmount;
+        }
       } else if (acc.balance >= 0) {
         totalAssets += acc.balance;
+        liquidCashAssets += acc.balance;
       } else {
         totalDebts += Math.abs(acc.balance);
       }
@@ -380,9 +395,23 @@ export function FastFinanceHub({
     recurringExpenseTotal = Math.round(recurringExpenseTotal * 100) / 100;
     recurringIncomeTotal = Math.round(recurringIncomeTotal * 100) / 100;
 
+    const netAfterFullObligations =
+      Math.round(
+        (liquidCashAssets - creditCardDebtTotal - recurringExpenseTotal) * 100
+      ) / 100;
+    const netAfterMinObligations =
+      Math.round(
+        (liquidCashAssets - creditCardMinTotal - recurringExpenseTotal) * 100
+      ) / 100;
+
     return {
       totalAssets,
+      liquidCashAssets,
       totalDebts,
+      creditCardDebtTotal,
+      creditCardMinTotal: Math.round(creditCardMinTotal * 100) / 100,
+      netAfterFullObligations,
+      netAfterMinObligations,
       cycleIncome,
       cycleExpense,
       categoryBreakdown,
@@ -643,6 +672,158 @@ export function FastFinanceHub({
       {/* SEKME 1: GENEL BAKIŞ (HESAPLAR) */}
       {activeTab === "overview" && (
         <div className="space-y-4">
+          {/* Bu Ay Borçlar Sonrası Kalan (Öne Çıkan Özet Kartı) */}
+          <section className="relative overflow-hidden rounded-2xl border border-[var(--accent)]/25 bg-gradient-to-br from-[var(--bg-surface)] via-[var(--bg-surface)] to-[var(--accent-soft)]/50 p-5 shadow-sm">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                  Bu Ay Borçlar Ödenince Kalan
+                </p>
+                <p
+                  className={`mt-1 text-2xl font-bold tracking-tight tabular-nums sm:text-3xl ${
+                    computed.netAfterFullObligations >= 0
+                      ? "text-emerald-600 dark:text-emerald-400"
+                      : "text-rose-600 dark:text-rose-400"
+                  }`}
+                >
+                  {mask(computed.netAfterFullObligations)}
+                </p>
+                {computed.creditCardDebtTotal > 0 && (
+                  <p className="mt-1 text-xs text-[var(--text-secondary)] tabular-nums">
+                    Yalnızca kart asgarisi ({mask(computed.creditCardMinTotal)})
+                    ödenirse kalan:{" "}
+                    <strong className="font-semibold text-[var(--text-primary)]">
+                      {mask(computed.netAfterMinObligations)}
+                    </strong>
+                  </p>
+                )}
+              </div>
+              <div className="flex flex-wrap gap-1.5 text-[11px] tabular-nums">
+                <span className="rounded-lg border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-1 font-medium text-emerald-700 dark:text-emerald-300">
+                  Nakit &amp; Banka: {mask(computed.liquidCashAssets)}
+                </span>
+                <span className="rounded-lg border border-rose-500/25 bg-rose-500/10 px-2.5 py-1 font-medium text-rose-700 dark:text-rose-300">
+                  Kart Borcu: -{mask(computed.creditCardDebtTotal)}
+                </span>
+                {computed.recurringExpenseTotal > 0 && (
+                  <span className="rounded-lg border border-amber-500/25 bg-amber-500/10 px-2.5 py-1 font-medium text-amber-700 dark:text-amber-300">
+                    Tekrarlayan: -{mask(computed.recurringExpenseTotal)}
+                  </span>
+                )}
+              </div>
+            </div>
+          </section>
+
+          {/* Temalı Özet Kartları (Genel Üst Bölümü) */}
+          <section className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+            <div className="rounded-2xl border border-emerald-500/20 bg-gradient-to-br from-[var(--bg-surface)] to-emerald-500/5 p-3.5 shadow-xs">
+              <div className="flex items-center justify-between">
+                <p className="text-[11px] font-medium text-[var(--text-muted)]">
+                  Toplam Varlık
+                </p>
+                <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
+                  <TrendingUp className="h-3.5 w-3.5" />
+                </span>
+              </div>
+              <p className="mt-2 text-base font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
+                {mask(computed.totalAssets)}
+              </p>
+            </div>
+
+            <div className="rounded-2xl border border-rose-500/20 bg-gradient-to-br from-[var(--bg-surface)] to-rose-500/5 p-3.5 shadow-xs">
+              <div className="flex items-center justify-between">
+                <p className="text-[11px] font-medium text-[var(--text-muted)]">
+                  Toplam Borç
+                </p>
+                <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-rose-500/15 text-rose-600 dark:text-rose-400">
+                  <CreditCard className="h-3.5 w-3.5" />
+                </span>
+              </div>
+              <p className="mt-2 text-base font-bold text-rose-600 dark:text-rose-400 tabular-nums">
+                {mask(computed.totalDebts)}
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab("installments")}
+              className="rounded-2xl border border-sky-500/20 bg-gradient-to-br from-[var(--bg-surface)] to-sky-500/5 p-3.5 text-left shadow-xs transition-colors hover:border-sky-500/40 cursor-pointer"
+            >
+              <div className="flex items-center justify-between">
+                <p className="text-[11px] font-medium text-[var(--text-muted)]">
+                  Kalan Taksitler
+                </p>
+                <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-sky-500/15 text-sky-600 dark:text-sky-400">
+                  <Layers className="h-3.5 w-3.5" />
+                </span>
+              </div>
+              <p className="mt-2 text-base font-bold text-[var(--text-primary)] tabular-nums">
+                {mask(computed.totalInstallmentsRemaining)}
+              </p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab("installments")}
+              className="rounded-2xl border border-amber-500/20 bg-gradient-to-br from-[var(--bg-surface)] to-amber-500/5 p-3.5 text-left shadow-xs transition-colors hover:border-amber-500/40 cursor-pointer"
+            >
+              <div className="flex items-center justify-between">
+                <p className="truncate text-[11px] font-medium text-[var(--text-muted)]">
+                  {computed.upcomingInstallmentsLabel}
+                </p>
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-amber-500/15 text-amber-600 dark:text-amber-400">
+                  <Calendar className="h-3.5 w-3.5" />
+                </span>
+              </div>
+              <p className="mt-2 text-base font-bold text-amber-600 dark:text-amber-400 tabular-nums">
+                {mask(computed.upcomingInstallmentsTotal)}
+              </p>
+              {computed.upcomingInstallmentsCount > 0 && (
+                <p className="mt-0.5 text-[10px] text-[var(--text-muted)]">
+                  {computed.upcomingInstallmentsCount} taksit ödemesi
+                </p>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab("transactions")}
+              className="rounded-2xl border border-purple-500/20 bg-gradient-to-br from-[var(--bg-surface)] to-purple-500/5 p-3.5 text-left shadow-xs transition-colors hover:border-purple-500/40 cursor-pointer"
+            >
+              <div className="flex items-center justify-between">
+                <p className="text-[11px] font-medium text-[var(--text-muted)]">
+                  Tekrarlayan Gider
+                </p>
+                <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-purple-500/15 text-purple-600 dark:text-purple-400">
+                  <Repeat className="h-3.5 w-3.5" />
+                </span>
+              </div>
+              <p className="mt-2 text-base font-bold text-rose-500 tabular-nums">
+                {mask(computed.recurringExpenseTotal)}
+              </p>
+              <p className="mt-0.5 text-[10px] text-[var(--text-muted)]">
+                {computed.recurringCount} şablon
+                {computed.recurringIncomeTotal > 0
+                  ? ` · +${mask(computed.recurringIncomeTotal)} gelir`
+                  : ""}
+              </p>
+            </button>
+
+            <div className="rounded-2xl border border-[var(--border-default)] bg-gradient-to-br from-[var(--bg-surface)] to-[var(--bg-subtle)]/40 p-3.5 shadow-xs">
+              <div className="flex items-center justify-between">
+                <p className="text-[11px] font-medium text-[var(--text-muted)]">
+                  Dönem Gider
+                </p>
+                <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-[var(--bg-subtle)] text-[var(--text-secondary)]">
+                  <ArrowDownRight className="h-3.5 w-3.5" />
+                </span>
+              </div>
+              <p className="mt-2 text-base font-bold text-[var(--text-primary)] tabular-nums">
+                {mask(computed.cycleExpense)}
+              </p>
+            </div>
+          </section>
+
           {/* Döviz, Altın & Fon Hızlı Özet Kartı */}
           <button
             type="button"
@@ -812,72 +993,6 @@ export function FastFinanceHub({
                 })}
               </div>
             )}
-          </section>
-
-          <section className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-            <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4">
-              <p className="text-xs text-[var(--text-muted)]">Toplam Varlık</p>
-              <p className="mt-1 text-base font-semibold text-[var(--success)] tabular-nums">
-                {mask(computed.totalAssets)}
-              </p>
-            </div>
-            <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4">
-              <p className="text-xs text-[var(--text-muted)]">Toplam Borç</p>
-              <p className="mt-1 text-base font-semibold text-[var(--danger)] tabular-nums">
-                {mask(computed.totalDebts)}
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => setActiveTab("installments")}
-              className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 text-left hover:border-[var(--border-strong)] cursor-pointer"
-            >
-              <p className="text-xs text-[var(--text-muted)]">Kalan Taksitler</p>
-              <p className="mt-1 text-base font-semibold text-[var(--text-primary)] tabular-nums">
-                {mask(computed.totalInstallmentsRemaining)}
-              </p>
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab("installments")}
-              className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 text-left hover:border-[var(--border-strong)] cursor-pointer"
-            >
-              <p className="text-xs text-[var(--text-muted)]">
-                {computed.upcomingInstallmentsLabel}
-              </p>
-              <p className="mt-1 text-base font-semibold text-amber-600 dark:text-amber-400 tabular-nums">
-                {mask(computed.upcomingInstallmentsTotal)}
-              </p>
-              {computed.upcomingInstallmentsCount > 0 && (
-                <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
-                  {computed.upcomingInstallmentsCount} taksit ödemesi
-                </p>
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab("transactions")}
-              className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 text-left hover:border-[var(--border-strong)] cursor-pointer"
-            >
-              <p className="text-xs text-[var(--text-muted)]">
-                Tekrarlayan Gider
-              </p>
-              <p className="mt-1 text-base font-semibold text-rose-500 tabular-nums">
-                {mask(computed.recurringExpenseTotal)}
-              </p>
-              <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
-                {computed.recurringCount} şablon
-                {computed.recurringIncomeTotal > 0
-                  ? ` · +${mask(computed.recurringIncomeTotal)} gelir`
-                  : ""}
-              </p>
-            </button>
-            <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4">
-              <p className="text-xs text-[var(--text-muted)]">Dönem Gider</p>
-              <p className="mt-1 text-base font-semibold text-[var(--text-primary)] tabular-nums">
-                {mask(computed.cycleExpense)}
-              </p>
-            </div>
           </section>
         </div>
       )}
