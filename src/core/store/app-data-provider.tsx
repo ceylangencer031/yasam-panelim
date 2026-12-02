@@ -2025,7 +2025,35 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
       if (!user) return { ok: false, message: "Oturum bulunamadı." };
       const paidAt = markAsPaid ? new Date().toISOString() : null;
 
-      const remainingAfterToggle = workspace.installmentPayments.filter((p) => {
+      const live = workspaceRef.current;
+      const targetPlan = live.installmentPlans.find((pl) => pl.id === planId);
+      const targetPayment = live.installmentPayments.find(
+        (p) => p.id === paymentId
+      );
+      const sepIdx = targetPlan ? targetPlan.description.lastIndexOf(" · ") : -1;
+      const linkedName =
+        targetPlan && sepIdx !== -1
+          ? targetPlan.description.slice(sepIdx + 3).trim()
+          : "";
+      const linkedAcc = linkedName
+        ? live.accounts.find((a) => a.name === linkedName)
+        : undefined;
+
+      let nextLinkedBal: number | null = null;
+      if (linkedAcc && targetPayment && targetPayment.is_paid !== markAsPaid) {
+        const amt = Number(targetPayment.amount) || 0;
+        if (linkedAcc.account_type === "credit_card") {
+          nextLinkedBal = markAsPaid
+            ? Math.max(Math.round((linkedAcc.balance - amt) * 100) / 100, 0)
+            : Math.round((linkedAcc.balance + amt) * 100) / 100;
+        } else {
+          nextLinkedBal = markAsPaid
+            ? Math.round((linkedAcc.balance + amt) * 100) / 100
+            : Math.round((linkedAcc.balance - amt) * 100) / 100;
+        }
+      }
+
+      const remainingAfterToggle = live.installmentPayments.filter((p) => {
         if (p.plan_id !== planId) return false;
         const isPaid = p.id === paymentId ? markAsPaid : p.is_paid;
         return !isPaid;
@@ -2046,6 +2074,12 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
 
         return {
           ...prev,
+          accounts:
+            linkedAcc && nextLinkedBal !== null
+              ? prev.accounts.map((a) =>
+                  a.id === linkedAcc.id ? { ...a, balance: nextLinkedBal } : a
+                )
+              : prev.accounts,
           installmentPayments: nextPayments,
           installmentPlans: prev.installmentPlans.map((pl) =>
             pl.id === planId ? { ...pl, status: computedStatus } : pl
@@ -2053,7 +2087,7 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
         };
       });
 
-      await Promise.all([
+      const ops: PromiseLike<unknown>[] = [
         supabase
           .from("installment_payments")
           .update({ is_paid: markAsPaid, paid_at: paidAt })
@@ -2064,32 +2098,98 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
           .update({ status: nextStatus })
           .eq("id", planId)
           .eq("user_id", user.id),
-      ]);
+      ];
+      if (linkedAcc && nextLinkedBal !== null) {
+        ops.push(
+          supabase
+            .from("accounts")
+            .update({ balance: nextLinkedBal })
+            .eq("id", linkedAcc.id)
+            .eq("user_id", user.id)
+        );
+      }
+      await Promise.all(ops);
 
       return {
         ok: true,
         message: markAsPaid ? "Taksit ödendi işaretlendi." : "Ödeme geri alındı.",
       };
     },
-    [user, workspace.installmentPayments, supabase, commitWorkspace]
+    [user, supabase, commitWorkspace]
   );
 
   const deleteInstallmentPlan = useCallback(
     async (planId: string): Promise<MutationResult> => {
       if (!user) return { ok: false, message: "Oturum bulunamadı." };
+
+      const live = workspaceRef.current;
+      const targetPlan = live.installmentPlans.find((p) => p.id === planId);
+      const remainingUnpaid =
+        Math.round(
+          live.installmentPayments
+            .filter((p) => p.plan_id === planId && !p.is_paid)
+            .reduce((s, p) => s + Number(p.amount || 0), 0) * 100
+        ) / 100;
+
+      const sepIdx = targetPlan ? targetPlan.description.lastIndexOf(" · ") : -1;
+      const linkedName =
+        targetPlan && sepIdx !== -1
+          ? targetPlan.description.slice(sepIdx + 3).trim()
+          : "";
+      const linkedAcc = linkedName
+        ? live.accounts.find((a) => a.name === linkedName)
+        : undefined;
+
+      let nextLinkedBal: number | null = null;
+      if (linkedAcc && remainingUnpaid > 0) {
+        nextLinkedBal =
+          linkedAcc.account_type === "credit_card"
+            ? Math.max(
+                Math.round((linkedAcc.balance - remainingUnpaid) * 100) / 100,
+                0
+              )
+            : Math.round((linkedAcc.balance + remainingUnpaid) * 100) / 100;
+      }
+
       commitWorkspace((prev) => ({
         ...prev,
+        accounts:
+          linkedAcc && nextLinkedBal !== null
+            ? prev.accounts.map((a) =>
+                a.id === linkedAcc.id ? { ...a, balance: nextLinkedBal } : a
+              )
+            : prev.accounts,
         installmentPlans: prev.installmentPlans.filter((p) => p.id !== planId),
         installmentPayments: prev.installmentPayments.filter(
           (p) => p.plan_id !== planId
         ),
       }));
-      await supabase
-        .from("installment_plans")
-        .delete()
-        .eq("id", planId)
-        .eq("user_id", user.id);
-      return { ok: true, message: "Taksit planı silindi." };
+
+      const ops: PromiseLike<unknown>[] = [
+        supabase
+          .from("installment_plans")
+          .delete()
+          .eq("id", planId)
+          .eq("user_id", user.id),
+      ];
+      if (linkedAcc && nextLinkedBal !== null) {
+        ops.push(
+          supabase
+            .from("accounts")
+            .update({ balance: nextLinkedBal })
+            .eq("id", linkedAcc.id)
+            .eq("user_id", user.id)
+        );
+      }
+      await Promise.all(ops);
+
+      return {
+        ok: true,
+        message:
+          linkedAcc && remainingUnpaid > 0
+            ? `Taksit planı silindi ve ${linkedAcc.name} bakiyesinden düşüldü.`
+            : "Taksit planı silindi.",
+      };
     },
     [user, supabase, commitWorkspace]
   );
