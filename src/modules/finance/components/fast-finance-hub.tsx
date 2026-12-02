@@ -38,6 +38,10 @@ import {
   getTodayIsoDate,
 } from "@/modules/finance/format";
 import { exportFinanceWorkbook } from "@/modules/finance/export-excel";
+import {
+  formatCountdownLabel,
+  getCreditCardReminderInfo,
+} from "@/modules/finance/credit-card-reminders";
 import { MarketsStrip } from "@/modules/markets/components/markets-strip";
 import { AccountIconBadge } from "./account-icon";
 import { FastInstallmentsTab } from "./fast-installments-tab";
@@ -629,6 +633,9 @@ export function FastFinanceHub({
               <div className="divide-y divide-[var(--border-default)]">
                 {accounts.map((acc) => {
                   const isCard = acc.account_type === "credit_card";
+                  const cardReminder = isCard
+                    ? getCreditCardReminderInfo(acc, getTodayIsoDate())
+                    : null;
                   return (
                     <Link
                       key={acc.id}
@@ -656,6 +663,53 @@ export function FastFinanceHub({
                                     currency
                                   )}
                             </p>
+                          )}
+                          {cardReminder && (
+                            <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px]">
+                              <span
+                                className={`rounded-md px-1.5 py-0.5 font-medium ${
+                                  cardReminder.daysUntilStatement <= 3
+                                    ? "bg-sky-500/15 text-sky-600 dark:text-sky-400"
+                                    : "bg-[var(--bg-subtle)] text-[var(--text-muted)]"
+                                }`}
+                              >
+                                Kesim:{" "}
+                                {formatCountdownLabel(
+                                  cardReminder.daysUntilStatement
+                                )}
+                              </span>
+                              <span
+                                className={`rounded-md px-1.5 py-0.5 font-medium ${
+                                  cardReminder.remainingDebt > 0 &&
+                                  cardReminder.daysUntilDue <= 2
+                                    ? "bg-rose-500/15 text-rose-600 dark:text-rose-400 font-semibold"
+                                    : cardReminder.remainingDebt > 0 &&
+                                        cardReminder.daysUntilDue <= 7
+                                      ? "bg-amber-500/15 text-amber-600 dark:text-amber-400 font-semibold"
+                                      : "bg-[var(--bg-subtle)] text-[var(--text-muted)]"
+                                }`}
+                              >
+                                Son Ödeme:{" "}
+                                {formatCountdownLabel(
+                                  cardReminder.daysUntilDue
+                                )}
+                              </span>
+                              {cardReminder.remainingDebt > 0 && (
+                                <span
+                                  className={`rounded-md px-1.5 py-0.5 font-medium tabular-nums ${
+                                    cardReminder.paymentStatus === "min_covered"
+                                      ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
+                                      : "bg-[var(--bg-subtle)] text-[var(--text-secondary)]"
+                                  }`}
+                                >
+                                  {cardReminder.paymentStatus === "min_covered"
+                                    ? "✓ Asgari ödendi"
+                                    : `Asgari (%${cardReminder.minRatePct}): ${mask(
+                                        cardReminder.minimumPaymentAmount
+                                      )}`}
+                                </span>
+                              )}
+                            </div>
                           )}
                         </div>
                       </div>

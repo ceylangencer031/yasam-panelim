@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useAppData } from "@/core/store/app-data-provider";
 import { getBillingCycleRange } from "@/modules/finance/accounts-types";
+import { getCreditCardReminderInfo } from "@/modules/finance/credit-card-reminders";
 import {
   formatCurrency,
   formatDateTr,
@@ -10,7 +11,12 @@ import {
 } from "@/modules/finance/format";
 import { getShiftDisplayMeta } from "@/modules/shifts/data";
 
-export type NotificationCategory = "installment" | "budget" | "todo" | "shift";
+export type NotificationCategory =
+  | "credit_card"
+  | "installment"
+  | "budget"
+  | "todo"
+  | "shift";
 export type NotificationSeverity = "urgent" | "warning" | "info";
 
 export interface AppNotificationItem {
@@ -24,6 +30,7 @@ export interface AppNotificationItem {
 }
 
 export interface NotificationPrefs {
+  creditCards: boolean;
   installments: boolean;
   budgets: boolean;
   todos: boolean;
@@ -35,6 +42,7 @@ const DISMISSED_KEY = "yonetim_dismissed_notifications_v1";
 const LAST_PUSH_KEY = "yonetim_last_push_date_v1";
 
 const DEFAULT_PREFS: NotificationPrefs = {
+  creditCards: true,
   installments: true,
   budgets: true,
   todos: true,
@@ -91,6 +99,7 @@ export async function triggerBrowserNotification(params: {
 
 export function useNotifications() {
   const {
+    accounts,
     installmentPlans,
     budgets,
     transactions,
@@ -188,6 +197,64 @@ export function useNotifications() {
     const items: AppNotificationItem[] = [];
     const today = getTodayIsoDate();
     const weekLater = addDaysIso(today, 7);
+
+    // 0. Kredi kartı hesap kesim ve son ödeme hatırlatmaları
+    if (prefs.creditCards && visibleModules.finance !== false) {
+      for (const acc of accounts) {
+        if (acc.account_type !== "credit_card") continue;
+        const info = getCreditCardReminderInfo(acc, today);
+        if (!info) continue;
+
+        if (info.remainingDebt > 0 && info.daysUntilDue <= 7) {
+          const isUrgent = info.daysUntilDue <= 2;
+          const duePrefix =
+            info.daysUntilDue === 0
+              ? `Bugün Son Ödeme: ${acc.name}`
+              : info.daysUntilDue === 1
+                ? `Yarın Son Ödeme: ${acc.name}`
+                : `${acc.name} — Son Ödemeye ${info.daysUntilDue} Gün`;
+
+          const desc =
+            info.paymentStatus === "min_covered"
+              ? `Asgari karşılandı · Tam ödeme kalan: ${formatCurrency(info.fullPaymentAmount, currency)} (${formatDateTr(info.nextDueIso)})`
+              : `Asgari (%${info.minRatePct}): ${formatCurrency(info.minimumPaymentAmount, currency)} · Tam: ${formatCurrency(info.fullPaymentAmount, currency)} (${formatDateTr(info.nextDueIso)})`;
+
+          items.push({
+            id: `cc-due-${acc.id}-${info.nextDueIso}`,
+            category: "credit_card",
+            severity: isUrgent ? "urgent" : "warning",
+            title: duePrefix,
+            description: desc,
+            href: `/finans/hesap/${acc.id}`,
+            dateLabel: formatDateTr(info.nextDueIso),
+          });
+        }
+
+        if (info.daysUntilStatement <= 3) {
+          const stmtTitle =
+            info.daysUntilStatement === 0
+              ? `Bugün Hesap Kesimi: ${acc.name}`
+              : info.daysUntilStatement === 1
+                ? `Yarın Hesap Kesimi: ${acc.name}`
+                : `${acc.name} — Hesap Kesimine ${info.daysUntilStatement} Gün`;
+
+          const stmtDesc =
+            info.remainingDebt > 0
+              ? `Güncel borç: ${formatCurrency(info.remainingDebt, currency)} · Kesim: ${formatDateTr(info.nextStatementIso)}`
+              : `Güncel borç yok · Kesim: ${formatDateTr(info.nextStatementIso)}`;
+
+          items.push({
+            id: `cc-stmt-${acc.id}-${info.nextStatementIso}`,
+            category: "credit_card",
+            severity: info.daysUntilStatement === 0 ? "warning" : "info",
+            title: stmtTitle,
+            description: stmtDesc,
+            href: `/finans/hesap/${acc.id}`,
+            dateLabel: formatDateTr(info.nextStatementIso),
+          });
+        }
+      }
+    }
 
     // 1. Yaklaşan / gecikmiş taksitler
     if (prefs.installments && visibleModules.finance !== false) {
@@ -320,6 +387,7 @@ export function useNotifications() {
       (a, b) => severityRank[a.severity] - severityRank[b.severity]
     );
   }, [
+    accounts,
     budgets,
     categories,
     currency,
