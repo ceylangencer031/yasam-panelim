@@ -19,6 +19,10 @@ import {
 import { useAppData } from "@/core/store/app-data-provider";
 import { getCreditCardCycles } from "@/modules/finance/accounts-types";
 import {
+  formatCountdownLabel,
+  getCreditCardReminderInfo,
+} from "@/modules/finance/credit-card-reminders";
+import {
   formatCurrency,
   formatDateTr,
   getTodayIsoDate,
@@ -322,24 +326,132 @@ export default function AccountDetailPage() {
               </div>
             </div>
 
-            <div className="border-t border-[var(--border-default)] pt-4 text-center space-y-3">
-              <p className="text-xs text-[var(--text-muted)]">
-                Son ödeme tarihi{" "}
-                <strong className="text-[var(--text-primary)]">
-                  {cycles.dueDateLabel}
-                </strong>
-              </p>
-              <button
-                type="button"
-                onClick={() => {
-                  setPayAmount(String(account.balance));
-                  setPayOpen(true);
-                }}
-                className="inline-flex items-center justify-center rounded-full bg-[var(--accent)] px-7 py-2.5 text-sm font-semibold text-white cursor-pointer"
-              >
-                Ödeme Yap
-              </button>
-            </div>
+            {(() => {
+              const cardReminder = getCreditCardReminderInfo(
+                account,
+                getTodayIsoDate()
+              );
+              if (!cardReminder) return null;
+              return (
+                <div className="space-y-3 border-t border-[var(--border-default)] pt-4">
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-page)]/60 p-3">
+                      <p className="text-[11px] text-[var(--text-muted)]">
+                        Hesap Kesimine Kalan
+                      </p>
+                      <p
+                        className={`mt-0.5 text-sm font-bold ${
+                          cardReminder.daysUntilStatement <= 3
+                            ? "text-sky-600 dark:text-sky-400"
+                            : "text-[var(--text-primary)]"
+                        }`}
+                      >
+                        {formatCountdownLabel(cardReminder.daysUntilStatement)}
+                      </p>
+                      <p className="text-[11px] text-[var(--text-muted)]">
+                        {formatDateTr(cardReminder.nextStatementIso)}
+                      </p>
+                    </div>
+                    <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-page)]/60 p-3">
+                      <p className="text-[11px] text-[var(--text-muted)]">
+                        Son Ödemeye Kalan
+                      </p>
+                      <p
+                        className={`mt-0.5 text-sm font-bold ${
+                          cardReminder.remainingDebt > 0 &&
+                          cardReminder.daysUntilDue <= 2
+                            ? "text-rose-600 dark:text-rose-400"
+                            : cardReminder.remainingDebt > 0 &&
+                                cardReminder.daysUntilDue <= 7
+                              ? "text-amber-600 dark:text-amber-400"
+                              : "text-[var(--text-primary)]"
+                        }`}
+                      >
+                        {formatCountdownLabel(cardReminder.daysUntilDue)}
+                      </p>
+                      <p className="text-[11px] text-[var(--text-muted)]">
+                        {formatDateTr(cardReminder.nextDueIso)}
+                      </p>
+                    </div>
+                  </div>
+
+                  {cardReminder.remainingDebt > 0 && (
+                    <div
+                      className={`rounded-xl border p-3 text-xs ${
+                        cardReminder.paymentStatus === "min_covered"
+                          ? "border-emerald-500/30 bg-emerald-500/5"
+                          : cardReminder.daysUntilDue <= 2
+                            ? "border-rose-500/30 bg-rose-500/5"
+                            : "border-amber-500/30 bg-amber-500/5"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-[var(--text-primary)]">
+                          {cardReminder.paymentStatus === "min_covered"
+                            ? "Asgari Ödeme Karşılandı"
+                            : "Otomatik Ödeme Uyarısı"}
+                        </span>
+                        <span className="rounded-full bg-[var(--bg-surface)] px-2 py-0.5 text-[10px] font-semibold text-[var(--text-secondary)]">
+                          Asgari Oran: %{cardReminder.minRatePct}
+                        </span>
+                      </div>
+                      <div className="mt-2 grid grid-cols-2 gap-2 tabular-nums">
+                        <div>
+                          <span className="text-[11px] text-[var(--text-muted)]">
+                            Asgari Tutar
+                          </span>
+                          <p className="font-semibold text-[var(--text-primary)]">
+                            {formatCurrency(
+                              cardReminder.minimumPaymentAmount,
+                              currency
+                            )}
+                          </p>
+                        </div>
+                        <div>
+                          <span className="text-[11px] text-[var(--text-muted)]">
+                            Tam Ödeme
+                          </span>
+                          <p className="font-semibold text-[var(--text-primary)]">
+                            {formatCurrency(
+                              cardReminder.fullPaymentAmount,
+                              currency
+                            )}
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                    {cardReminder.remainingDebt > 0 &&
+                      cardReminder.paymentStatus !== "min_covered" && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPayAmount(
+                              String(cardReminder.minimumPaymentAmount)
+                            );
+                            setPayOpen(true);
+                          }}
+                          className="inline-flex items-center justify-center rounded-full border border-[var(--border-strong)] bg-[var(--bg-page)] px-5 py-2.5 text-sm font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
+                        >
+                          Asgari Öde
+                        </button>
+                      )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPayAmount(String(account.balance));
+                        setPayOpen(true);
+                      }}
+                      className="inline-flex items-center justify-center rounded-full bg-[var(--accent)] px-7 py-2.5 text-sm font-semibold text-white cursor-pointer"
+                    >
+                      Tamamını Öde
+                    </button>
+                  </div>
+                </div>
+              );
+            })()}
           </div>
         </section>
       )}

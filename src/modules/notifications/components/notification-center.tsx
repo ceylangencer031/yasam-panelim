@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   Bell,
   BellRing,
+  CalendarClock,
   CheckCheck,
   CheckSquare,
   CreditCard,
@@ -22,6 +23,7 @@ const CATEGORY_META: Record<
   NotificationCategory,
   { label: string; icon: typeof Bell }
 > = {
+  credit_card: { label: "Kredi Kartı", icon: CalendarClock },
   installment: { label: "Taksit", icon: CreditCard },
   budget: { label: "Bütçe", icon: PiggyBank },
   todo: { label: "Görev", icon: CheckSquare },
@@ -189,6 +191,7 @@ export function NotificationCenter() {
           <div className="mt-2.5 flex flex-wrap gap-1.5">
             {(
               [
+                ["creditCards", "Kredi Kartı"],
                 ["installments", "Taksit"],
                 ["budgets", "Bütçe"],
                 ["todos", "Görev"],
