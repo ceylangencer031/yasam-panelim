@@ -260,14 +260,15 @@ export function FastFinanceHub({
     >();
     for (const t of cycleTx) {
       if (t.type !== "expense") continue;
-      const key = t.category_id ?? "__general__";
+      const hasCategory = Boolean(t.category_id && t.categoryName);
+      const key = hasCategory ? (t.category_id as string) : "__uncategorized__";
       const prev = spentMap.get(key);
       if (prev) {
         prev.total += t.amount;
         prev.count += 1;
       } else {
         spentMap.set(key, {
-          name: t.categoryName ?? t.title ?? "Genel",
+          name: hasCategory ? (t.categoryName as string) : "Kategorisiz / Genel",
           color: t.categoryColor ?? "#64748b",
           total: t.amount,
           count: 1,
@@ -1261,10 +1262,15 @@ export function FastFinanceHub({
       {activeTab === "reports" && (
         <div className="grid gap-5 lg:grid-cols-2">
           <section className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-5 space-y-4">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="text-sm font-semibold text-[var(--text-primary)]">
-                Kategori Dağılımı ({cycle.label})
-              </h2>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-semibold text-[var(--text-primary)]">
+                  Kategori Dağılımı ({cycle.label})
+                </h2>
+                <p className="text-xs text-[var(--text-muted)] tabular-nums">
+                  Toplam harcama: {mask(computed.cycleExpense)}
+                </p>
+              </div>
               <button
                 type="button"
                 onClick={() =>
@@ -1301,10 +1307,12 @@ export function FastFinanceHub({
                           style={{ backgroundColor: item.color }}
                         />
                         {item.name}
+                        <span className="text-[11px] font-normal text-[var(--text-muted)]">
+                          ({item.count} işlem)
+                        </span>
                       </span>
                       <span className="font-semibold tabular-nums">
-                        {formatCurrency(item.total, currency)} (%
-                        {item.pct.toFixed(0)})
+                        {mask(item.total)} (%{item.pct.toFixed(0)})
                       </span>
                     </div>
                     <div className="h-2 w-full overflow-hidden rounded-full bg-[var(--bg-subtle)]">
