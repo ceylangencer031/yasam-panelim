@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
   CheckSquare,
   Loader2,
@@ -15,6 +15,7 @@ import { getTodayIsoDate } from "@/modules/finance/format";
 import type { TodoListType } from "@/modules/todos/types";
 
 export function QuickActionFab() {
+  const pathname = usePathname();
   const router = useRouter();
   const { accounts, categories, createTransaction, addTodo } = useAppData();
 
@@ -121,6 +122,10 @@ export function QuickActionFab() {
     setTodoTitle("");
     setTodoDueDate("");
     setTodoModalOpen(false);
+  }
+
+  if (pathname === "/finans" || pathname.startsWith("/finans/")) {
+    return null;
   }
 
   return (
