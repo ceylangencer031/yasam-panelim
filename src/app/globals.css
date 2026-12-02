@@ -204,9 +204,16 @@ body {
 }
 
 [data-ui-style="ios"] .ios-glass-bar {
-  background-color: color-mix(in srgb, var(--bg-surface) 76%, transparent);
-  backdrop-filter: saturate(200%) blur(24px);
-  -webkit-backdrop-filter: saturate(200%) blur(24px);
+  background-color: color-mix(in srgb, var(--bg-surface) 82%, transparent);
+  backdrop-filter: saturate(180%) blur(20px);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  transform: translate3d(0, 0, 0);
+  isolation: isolate;
+}
+
+button,
+a {
+  touch-action: manipulation;
 }
 
 [data-ui-style="ios"] section,
@@ -236,8 +243,8 @@ body {
     0 14px 34px -14px rgba(0, 0, 0, 0.7);
 }
 
-[data-ui-style="ios"] button:active,
-[data-ui-style="ios"] a:active {
+[data-ui-style="ios"] main button:active,
+[data-ui-style="ios"] main a:active {
   transform: scale(0.975);
 }
 

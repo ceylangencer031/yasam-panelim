@@ -19,7 +19,15 @@ export function QuickActionFab() {
   const router = useRouter();
   const { accounts, categories, createTransaction, addTodo } = useAppData();
 
-  const [menuOpen, setMenuOpen] = useState(false);
+  const [menuOpenPath, setMenuOpenPath] = useState<string | null>(null);
+  const menuOpen = menuOpenPath === pathname;
+  const setMenuOpen = (val: boolean | ((prev: boolean) => boolean)) => {
+    setMenuOpenPath((prev) => {
+      const currentlyOpen = prev === pathname;
+      const next = typeof val === "function" ? val(currentlyOpen) : val;
+      return next ? pathname : null;
+    });
+  };
   const [txModalOpen, setTxModalOpen] = useState(false);
   const [todoModalOpen, setTodoModalOpen] = useState(false);
 
