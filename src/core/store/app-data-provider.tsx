@@ -48,6 +48,7 @@ import {
 } from "@/core/config/modules";
 import type { TodoItem, TodoListType } from "@/modules/todos/types";
 import type { InvestmentHolding } from "@/modules/finance/holdings-types";
+import type { RecurringTemplate } from "@/modules/finance/recurring-types";
 import {
   DEFAULT_SHIFT_SETTINGS,
   INITIAL_SHIFT_SCHEDULE,
@@ -95,6 +96,7 @@ interface ExtendedDashboardLayout {
   shiftSettings?: ShiftSettings;
   chiefSchedules?: DutyChiefSchedule[];
   holdings?: InvestmentHolding[];
+  recurringTemplates?: RecurringTemplate[];
 }
 
 interface AppDataContextValue {
@@ -117,6 +119,8 @@ interface AppDataContextValue {
   privacyMode: boolean;
   setPrivacyMode: (val: boolean) => void;
   togglePrivacyMode: () => void;
+  recurringTemplates: RecurringTemplate[];
+  saveRecurringTemplates: (next: RecurringTemplate[]) => Promise<void>;
   restoreBackupPayload: (patch: {
     todos?: TodoItem[];
     shiftSchedules?: ShiftSchedule[];
@@ -625,6 +629,14 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     [extendedLayout]
   );
 
+  const recurringTemplates: RecurringTemplate[] = useMemo(
+    () =>
+      Array.isArray(extendedLayout?.recurringTemplates)
+        ? extendedLayout.recurringTemplates
+        : [],
+    [extendedLayout]
+  );
+
   const persistLayoutPatch = useCallback(
     async (patch: Partial<ExtendedDashboardLayout>) => {
       if (!user) return;
@@ -635,6 +647,7 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
         shiftSettings,
         chiefSchedules,
         holdings,
+        recurringTemplates,
       };
       const nextLayout: ExtendedDashboardLayout = {
         ...currentLayout,
@@ -668,10 +681,55 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
       shiftSettings,
       chiefSchedules,
       holdings,
+      recurringTemplates,
       commitWorkspace,
       supabase,
     ]
   );
+
+  const saveRecurringTemplates = useCallback(
+    async (next: RecurringTemplate[]) => {
+      await persistLayoutPatch({ recurringTemplates: next });
+    },
+    [persistLayoutPatch]
+  );
+
+  const migratedRecurringRef = useRef(false);
+  useEffect(() => {
+    if (
+      migratedRecurringRef.current ||
+      !user ||
+      !workspace.profile ||
+      typeof window === "undefined"
+    ) {
+      return;
+    }
+    if (
+      Array.isArray(extendedLayout?.recurringTemplates) &&
+      extendedLayout.recurringTemplates.length > 0
+    ) {
+      migratedRecurringRef.current = true;
+      return;
+    }
+    try {
+      const raw = window.localStorage.getItem("yonetim_recurring_templates_v1");
+      if (!raw) {
+        migratedRecurringRef.current = true;
+        return;
+      }
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        migratedRecurringRef.current = true;
+        void persistLayoutPatch({
+          recurringTemplates: parsed as RecurringTemplate[],
+        });
+      } else {
+        migratedRecurringRef.current = true;
+      }
+    } catch {
+      migratedRecurringRef.current = true;
+    }
+  }, [user, workspace.profile, extendedLayout, persistLayoutPatch]);
 
   const updateTheme = useCallback(
     async (theme: ThemePreference) => {
@@ -2475,6 +2533,8 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     privacyMode,
     setPrivacyMode,
     togglePrivacyMode,
+    recurringTemplates,
+    saveRecurringTemplates,
     restoreBackupPayload,
     currency,
     cycleStartDay,

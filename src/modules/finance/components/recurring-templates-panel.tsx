@@ -12,58 +12,19 @@ import {
 } from "lucide-react";
 import { useAppData } from "@/core/store/app-data-provider";
 import { formatCurrency, getTodayIsoDate } from "@/modules/finance/format";
+import type { RecurringTemplate } from "@/modules/finance/recurring-types";
 
-export interface RecurringTemplate {
-  id: string;
-  title: string;
-  type: "expense" | "income";
-  amount: number;
-  accountId: string;
-  categoryId: string;
-  dayOfMonth: number;
-}
-
-const STORAGE_KEY = "yonetim_recurring_templates_v1";
-const RECURRING_EVENT = "yonetim-recurring-templates-change";
-
-export function loadRecurringTemplates(): RecurringTemplate[] {
-  if (typeof window === "undefined") return [];
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
-}
-
-export function subscribeRecurringTemplates(cb: () => void): () => void {
-  if (typeof window === "undefined") return () => {};
-  window.addEventListener(RECURRING_EVENT, cb);
-  window.addEventListener("storage", cb);
-  return () => {
-    window.removeEventListener(RECURRING_EVENT, cb);
-    window.removeEventListener("storage", cb);
-  };
-}
-
-function saveTemplates(list: RecurringTemplate[]) {
-  try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
-    if (typeof window !== "undefined") {
-      window.dispatchEvent(new CustomEvent(RECURRING_EVENT));
-    }
-  } catch {
-    // ignore
-  }
-}
+export type { RecurringTemplate };
 
 export function RecurringTemplatesPanel() {
-  const { accounts, categories, currency, createTransaction } = useAppData();
-  const [templates, setTemplates] = useState<RecurringTemplate[]>(() =>
-    loadRecurringTemplates()
-  );
+  const {
+    accounts,
+    categories,
+    currency,
+    createTransaction,
+    recurringTemplates: templates,
+    saveRecurringTemplates,
+  } = useAppData();
   const [formOpen, setFormOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [title, setTitle] = useState("");
@@ -125,8 +86,7 @@ export function RecurringTemplatesPanel() {
             }
           : t
       );
-      setTemplates(next);
-      saveTemplates(next);
+      void saveRecurringTemplates(next);
       setStatusMsg(`"${title.trim()}" şablonu güncellendi.`);
       resetForm();
       return;
@@ -142,15 +102,13 @@ export function RecurringTemplatesPanel() {
       dayOfMonth: safeDay,
     };
     const next = [nextItem, ...templates];
-    setTemplates(next);
-    saveTemplates(next);
+    void saveRecurringTemplates(next);
     resetForm();
   }
 
   function handleDelete(id: string) {
     const next = templates.filter((t) => t.id !== id);
-    setTemplates(next);
-    saveTemplates(next);
+    void saveRecurringTemplates(next);
     if (editingId === id) {
       resetForm();
     }
