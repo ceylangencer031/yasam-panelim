@@ -51,6 +51,7 @@ import { AccountIconBadge } from "./account-icon";
 import { FastInstallmentsTab } from "./fast-installments-tab";
 import { FinanceScreenshotModal } from "./finance-screenshot-modal";
 import { RecurringTemplatesPanel } from "./recurring-templates-panel";
+import { DebtReliefPlanner } from "./debt-relief-planner";
 import {
   computeHoldingValueTry,
   PortfolioAssetsTab,
@@ -635,7 +636,7 @@ export function FastFinanceHub({
             { id: "transactions", label: "İşlemler", icon: ListOrdered },
             { id: "installments", label: "Taksitler", icon: Layers },
             { id: "budgets", label: "Bütçeler", icon: PiggyBank },
-            { id: "reports", label: "Raporlar", icon: PieChart },
+            { id: "reports", label: "Rahatlama", icon: PieChart },
           ] as const
         ).map((tab) => {
           const Icon = tab.icon;
@@ -1251,77 +1252,10 @@ export function FastFinanceHub({
         </div>
       )}
 
-      {/* SEKME 5: RAPORLAR & KATEGORİLER */}
+      {/* SEKME 5: BORÇ BİTİRME & RAHATLAMA ANALİZİ */}
       {activeTab === "reports" && (
-        <div className="grid gap-5 lg:grid-cols-2">
-          <section className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-5 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h2 className="text-sm font-semibold text-[var(--text-primary)]">
-                  Kategori Dağılımı ({cycle.label})
-                </h2>
-                <p className="text-xs text-[var(--text-muted)] tabular-nums">
-                  Toplam harcama: {mask(computed.cycleExpense)}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() =>
-                  exportFinanceWorkbook({
-                    cycleLabel: cycle.label,
-                    transactions: transactions.filter(
-                      (t) =>
-                        t.transaction_date >= cycle.startDate &&
-                        t.transaction_date <= cycle.endDate
-                    ),
-                    accounts,
-                    categories,
-                    installmentPlans,
-                  })
-                }
-                className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-default)] bg-[var(--bg-page)] px-2.5 py-1.5 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
-              >
-                <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-500" />
-                Excel İndir
-              </button>
-            </div>
-            {computed.categoryBreakdown.length === 0 ? (
-              <p className="text-sm text-[var(--text-muted)]">
-                Bu dönemde harcama kaydı yok.
-              </p>
-            ) : (
-              <div className="space-y-3">
-                {computed.categoryBreakdown.map((item) => (
-                  <div key={item.name} className="space-y-1">
-                    <div className="flex items-center justify-between text-xs sm:text-sm">
-                      <span className="flex items-center gap-2 font-medium">
-                        <span
-                          className="h-2.5 w-2.5 rounded-full"
-                          style={{ backgroundColor: item.color }}
-                        />
-                        {item.name}
-                        <span className="text-[11px] font-normal text-[var(--text-muted)]">
-                          ({item.count} işlem)
-                        </span>
-                      </span>
-                      <span className="font-semibold tabular-nums">
-                        {mask(item.total)} (%{item.pct.toFixed(0)})
-                      </span>
-                    </div>
-                    <div className="h-2 w-full overflow-hidden rounded-full bg-[var(--bg-subtle)]">
-                      <div
-                        className="h-full rounded-full"
-                        style={{
-                          width: `${Math.max(item.pct, 3)}%`,
-                          backgroundColor: item.color,
-                        }}
-                      />
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </section>
+        <div className="space-y-5">
+          <DebtReliefPlanner cycle={cycle} hideBalances={hideBalances} />
 
           <section className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-5 space-y-4">
             <h2 className="text-sm font-semibold text-[var(--text-primary)]">
