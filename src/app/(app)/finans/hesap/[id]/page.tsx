@@ -48,6 +48,7 @@ export default function AccountDetailPage() {
   const {
     accounts,
     transactions,
+    installmentPlans,
     categories,
     loading,
     currency,
@@ -63,6 +64,12 @@ export default function AccountDetailPage() {
   const account = accounts.find((a) => a.id === params.id) ?? null;
   const otherAccounts = accounts.filter((a) => a.id !== params.id);
   const isCard = account?.account_type === "credit_card";
+  const linkedInstallments = useMemo(() => {
+    if (!account) return [];
+    return installmentPlans.filter((p) =>
+      p.description.endsWith(` · ${account.name}`)
+    );
+  }, [account, installmentPlans]);
 
   const [filterMode, setFilterMode] = useState<
     "purchases" | "payments" | "all"
@@ -452,6 +459,46 @@ export default function AccountDetailPage() {
                 </div>
               );
             })()}
+          </div>
+        </section>
+      )}
+
+      {/* Bağlı Taksit Planları */}
+      {linkedInstallments.length > 0 && (
+        <section className="space-y-2">
+          <div className="flex items-center justify-between">
+            <h3 className="text-sm font-medium text-[var(--text-secondary)]">
+              Bağlı Taksit Planları ({linkedInstallments.length})
+            </h3>
+            <Link
+              href="/finans?sekme=installments"
+              className="text-xs font-semibold text-[var(--accent)] hover:underline"
+            >
+              Taksitlere Git →
+            </Link>
+          </div>
+          <div className="divide-y divide-[var(--border-default)] rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)]">
+            {linkedInstallments.map((plan) => (
+              <div
+                key={plan.id}
+                className="flex items-center justify-between gap-3 px-4 py-3"
+              >
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-medium text-[var(--text-primary)]">
+                    {plan.description.replace(` · ${account.name}`, "")}
+                  </p>
+                  <p className="text-xs text-[var(--text-muted)]">
+                    {plan.paidCount}/{plan.installment_count} ödendi
+                    {plan.nextUnpaidDate
+                      ? ` · Sonraki: ${formatDateTr(plan.nextUnpaidDate)}`
+                      : " · Tamamlandı"}
+                  </p>
+                </div>
+                <span className="shrink-0 text-sm font-semibold text-[var(--danger)] tabular-nums">
+                  {formatCurrency(plan.remainingDebt, currency)}
+                </span>
+              </div>
+            ))}
           </div>
         </section>
       )}
