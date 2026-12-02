@@ -79,7 +79,7 @@ async function fetchLiveParts(
     const res = await fetch(
       `https://www.ucuzacebinde.com/api/pc-builder/hydrate?${builderQuery}`,
       {
-        headers: { "User-Agent": "AURA/1.0 (personal-pc-tracker)" },
+        headers: { "User-Agent": "Yonetim/1.0 (personal-pc-tracker)" },
         next: { revalidate: 1800 },
       }
     );
@@ -146,7 +146,7 @@ async function fetchNvidiaRtx5080Driver(): Promise<PcLiveUpdateItem | null> {
     const url =
       "https://gfwsl.geforce.com/services_toolkit/services/com/nvidia/services/AjaxDriverService.php?func=DriverManualLookup&psid=131&pfid=1066&osID=135&languageCode=1055&beta=null&isWHQL=1&dltype=-1&dch=1&upCRD=0&qnf=0&sort1=0&numberOfResults=1";
     const res = await fetch(url, {
-      headers: { "User-Agent": "AURA/1.0" },
+      headers: { "User-Agent": "Yonetim/1.0" },
       next: { revalidate: 1800 },
     });
     if (!res.ok) return null;
@@ -182,7 +182,7 @@ async function fetchWindows11LatestBuild(): Promise<PcLiveUpdateItem | null> {
     const res = await fetch(
       "https://learn.microsoft.com/en-us/windows/release-health/windows11-release-information",
       {
-        headers: { "User-Agent": "AURA/1.0" },
+        headers: { "User-Agent": "Yonetim/1.0" },
         next: { revalidate: 3600 },
       }
     );

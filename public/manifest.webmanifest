@@ -1,6 +1,6 @@
 {
-  "name": "AURA — Kişisel Yaşam Merkezi",
-  "short_name": "AURA",
+  "name": "Yönetim — Kişisel Yaşam Merkezi",
+  "short_name": "Yönetim",
   "description": "Nöbet, canlı piyasalar, PC takibi, hava durumu, maçlar, oyun-film ve finans tek merkezde.",
   "start_url": "/panel",
   "scope": "/",

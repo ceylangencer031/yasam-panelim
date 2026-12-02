@@ -246,7 +246,7 @@ export function PcHub() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = "AURA_PC_Kontrol.bat";
+    a.download = "Yonetim_PC_Kontrol.bat";
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -260,7 +260,7 @@ export function PcHub() {
       setScanResultMsg({
         ok: false,
         lines: [
-          "Tarama çıktısı algılanamadı. AURA_PC_Kontrol.bat dosyasını çalıştırdıktan sonra 'Panodan Otomatik Al' butonuna tıklayın veya çıktıyı yapıştırın.",
+          "Tarama çıktısı algılanamadı. Yonetim_PC_Kontrol.bat dosyasını çalıştırdıktan sonra 'Panodan Otomatik Al' butonuna tıklayın veya çıktıyı yapıştırın.",
         ],
       });
       return;
@@ -403,7 +403,7 @@ export function PcHub() {
         setScanResultMsg({
           ok: false,
           lines: [
-            "Panoda metin bulunamadı. Önce AURA_PC_Kontrol.bat dosyasını çalıştırın.",
+            "Panoda metin bulunamadı. Önce Yonetim_PC_Kontrol.bat dosyasını çalıştırın.",
           ],
         });
         return;
@@ -657,7 +657,7 @@ export function PcHub() {
                     className="flex items-center justify-center gap-2 rounded-xl bg-[var(--accent)] px-4 py-3 text-xs font-semibold text-white hover:bg-[var(--accent-hover)] cursor-pointer"
                   >
                     <Download className="h-4 w-4" />
-                    1. Tarayıcıyı İndir (AURA_PC_Kontrol.bat)
+                    1. Tarayıcıyı İndir (Yonetim_PC_Kontrol.bat)
                   </button>
                   <button
                     type="button"
@@ -670,7 +670,7 @@ export function PcHub() {
                 </div>
 
                 <p className="text-[11px] text-[var(--text-muted)]">
-                  İndirdiğiniz <code>AURA_PC_Kontrol.bat</code> dosyasına çift
+                  İndirdiğiniz <code>Yonetim_PC_Kontrol.bat</code> dosyasına çift
                   tıklayın (sadece okuma yapar, hiçbir değişiklik yapmaz).
                   Tamamlandığında sonuç panoya otomatik kopyalanır; sonra{" "}
                   <strong>&ldquo;2. Panodan Otomatik Al&rdquo;</strong> butonuna

@@ -64,7 +64,7 @@ async function fetchFxFallback(): Promise<{
   // 1. ExchangeRate-API (ücretsiz, anahtarsız, Vercel dostu)
   try {
     const res = await fetch("https://open.er-api.com/v6/latest/USD", {
-      headers: { "User-Agent": "AURA/1.0" },
+      headers: { "User-Agent": "Yonetim/1.0" },
       next: { revalidate: 180 },
     });
     if (res.ok) {
@@ -89,7 +89,7 @@ async function fetchFxFallback(): Promise<{
     const res = await fetch(
       "https://api.frankfurter.dev/v1/latest?base=USD&symbols=TRY,EUR",
       {
-        headers: { "User-Agent": "AURA/1.0" },
+        headers: { "User-Agent": "Yonetim/1.0" },
         next: { revalidate: 300 },
       }
     );
@@ -123,7 +123,7 @@ async function fetchKrakenGoldAndBtc(): Promise<{
     const res = await fetch(
       "https://api.kraken.com/0/public/Ticker?pair=PAXGUSD,XBTUSD",
       {
-        headers: { "User-Agent": "AURA/1.0" },
+        headers: { "User-Agent": "Yonetim/1.0" },
         next: { revalidate: 120 },
       }
     );
@@ -165,7 +165,7 @@ async function fetchCoinbaseSpot(pair: "BTC-USD" | "PAXG-USD"): Promise<number> 
     const res = await fetch(
       `https://api.coinbase.com/v2/prices/${pair}/spot`,
       {
-        headers: { "User-Agent": "AURA/1.0" },
+        headers: { "User-Agent": "Yonetim/1.0" },
         next: { revalidate: 120 },
       }
     );

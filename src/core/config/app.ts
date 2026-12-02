@@ -10,8 +10,8 @@ export interface PlatformModule {
 }
 
 export const APP_CONFIG = {
-  name: "AURA",
-  shortName: "AURA",
+  name: "Yönetim",
+  shortName: "Yönetim",
   tagline: "Kişisel Yaşam ve Takip Merkezi",
   description:
     "Nöbet takibi, canlı piyasalar, bilgisayar sistemi, hava durumu, spor, oyun-film ve finansı tek bir modern merkezde toplayan kişisel platform.",
