@@ -1084,28 +1084,50 @@ async function fetchUpcomingTvMazePremieres(): Promise<MediaCardItem[]> {
 
 async function fetchTvMazeShowsWithImdb(): Promise<MediaCardItem[]> {
   try {
-    const res = await fetch("https://api.tvmaze.com/shows?page=1", {
-      next: { revalidate: 21600 },
-      signal: AbortSignal.timeout(5000),
-    });
-    if (!res.ok) return [];
-    const shows = (await res.json()) as Array<{
+    const [p0, p1] = await Promise.all([
+      fetch("https://api.tvmaze.com/shows?page=0", {
+        next: { revalidate: 21600 },
+        signal: AbortSignal.timeout(5000),
+      }).catch(() => null),
+      fetch("https://api.tvmaze.com/shows?page=1", {
+        next: { revalidate: 21600 },
+        signal: AbortSignal.timeout(5000),
+      }).catch(() => null),
+    ]);
+
+    type TvMazeShowRow = {
       id: number;
       name: string;
       genres?: string[];
       premiered?: string | null;
       status?: string;
+      weight?: number;
       rating?: { average?: number | null };
       externals?: { imdb?: string | null };
       image?: { medium?: string; original?: string } | null;
       summary?: string | null;
       network?: { name?: string } | null;
       webChannel?: { name?: string } | null;
-    }>;
+    };
 
-    const picked = shows
-      .filter((s) => s.image?.medium && (s.rating?.average ?? 0) >= 7.5)
-      .sort((a, b) => (b.rating?.average ?? 0) - (a.rating?.average ?? 0))
+    const allShows: TvMazeShowRow[] = [];
+    if (p0?.ok) allShows.push(...((await p0.json()) as TvMazeShowRow[]));
+    if (p1?.ok) allShows.push(...((await p1.json()) as TvMazeShowRow[]));
+
+    // Devam eden ve popülerliği (weight) yüksek güncel dizileri öne çıkar
+    const picked = allShows
+      .filter(
+        (s) =>
+          s.image?.medium &&
+          s.status === "Running" &&
+          (s.weight ?? 0) >= 85 &&
+          (s.rating?.average ?? 0) >= 7.2
+      )
+      .sort(
+        (a, b) =>
+          (b.weight ?? 0) - (a.weight ?? 0) ||
+          (b.rating?.average ?? 0) - (a.rating?.average ?? 0)
+      )
       .slice(0, 12);
 
     return Promise.all(
@@ -1145,6 +1167,183 @@ async function fetchTvMazeShowsWithImdb(): Promise<MediaCardItem[]> {
   } catch {
     return [];
   }
+}
+
+interface AwardedSeedItem {
+  id: string;
+  title: string;
+  searchTerm: string;
+  genre: string;
+  year: string;
+  imdbId: string;
+  imdbRating: string;
+  awards: string;
+  summary: string;
+}
+
+const AWARDED_CINEMA_SEEDS: AwardedSeedItem[] = [
+  {
+    id: "award_anora",
+    title: "Anora",
+    searchTerm: "Anora",
+    genre: "Dram · Komedi",
+    year: "2024",
+    imdbId: "tt28607951",
+    imdbRating: "7.5",
+    awards: "5 Oscar kazandı (En İyi Film, Yönetmen, Kadın Oyuncu) · Altın Palmiye",
+    summary: "Brooklyn'de yaşayan genç bir kadının Rus bir oligarkın oğluyla ani evliliği sonrası yaşanan olayları konu alır.",
+  },
+  {
+    id: "award_brutalist",
+    title: "The Brutalist",
+    searchTerm: "The Brutalist",
+    genre: "Dram · Tarih",
+    year: "2024",
+    imdbId: "tt8999762",
+    imdbRating: "7.4",
+    awards: "3 Oscar kazandı (En İyi Erkek Oyuncu, Görüntü Yönetimi, Müzik) · 3 Altın Küre",
+    summary: "Savaş sonrası Amerika'ya göç eden vizyoner mimar László Tóth'un yeniden başlama mücadelesini anlatır.",
+  },
+  {
+    id: "award_dune2",
+    title: "Dune: Çöl Gezegeni Bölüm İki",
+    searchTerm: "Dune Part Two",
+    genre: "Bilim Kurgu · Macera",
+    year: "2024",
+    imdbId: "tt15239678",
+    imdbRating: "8.5",
+    awards: "2 Oscar kazandı (En İyi Görsel Efekt, Ses) · 5 Oscar adaylığı",
+    summary: "Paul Atreides, Chani ve Fremenler ile birleşerek ailesini yok edenlere karşı destansı bir intikam savaşına girer.",
+  },
+  {
+    id: "award_oppenheimer",
+    title: "Oppenheimer",
+    searchTerm: "Oppenheimer",
+    genre: "Biyografi · Dram",
+    year: "2023",
+    imdbId: "tt15398776",
+    imdbRating: "8.3",
+    awards: "7 Oscar kazandı (En İyi Film, Yönetmen, Erkek Oyuncu) · 5 Altın Küre",
+    summary: "Atom bombasının geliştirilme sürecine liderlik eden fizikçi J. Robert Oppenheimer'ın çarpıcı yaşam öyküsü.",
+  },
+  {
+    id: "award_poorthings",
+    title: "Zavallılar (Poor Things)",
+    searchTerm: "Poor Things",
+    genre: "Fantastik · Dram",
+    year: "2023",
+    imdbId: "tt14230458",
+    imdbRating: "7.8",
+    awards: "4 Oscar kazandı (En İyi Kadın Oyuncu, Yapım Tasarımı) · Altın Aslan",
+    summary: "Sıra dışı bir bilim insanı tarafından hayata döndürülen Bella Baxter'ın dünyayı keşfetme yolculuğu.",
+  },
+  {
+    id: "award_parasite",
+    title: "Parazit (Parasite)",
+    searchTerm: "Parasite",
+    genre: "Gerilim · Dram",
+    year: "2019",
+    imdbId: "tt6751668",
+    imdbRating: "8.5",
+    awards: "4 Oscar kazandı (En İyi Film, Yönetmen, Senaryo) · Altın Palmiye",
+    summary: "Sınıf farkları etrafında şekillenen, iki ailenin beklenmedik biçimde kesişen sürükleyici hikâyesi.",
+  },
+  {
+    id: "award_eeaao",
+    title: "Her Şey Her Yerde Aynı Anda",
+    searchTerm: "Everything Everywhere All at Once",
+    genre: "Bilim Kurgu · Aksiyon",
+    year: "2022",
+    imdbId: "tt6710474",
+    imdbRating: "7.8",
+    awards: "7 Oscar kazandı (En İyi Film, Yönetmen, Kadın Oyuncu) · 2 Altın Küre",
+    summary: "Çoklu evrenler arasında savrulan bir annenin ailesini ve gerçekliği kurtarma mücadelesi.",
+  },
+  {
+    id: "award_interstellar",
+    title: "Yıldızlararası (Interstellar)",
+    searchTerm: "Interstellar",
+    genre: "Bilim Kurgu · Dram",
+    year: "2014",
+    imdbId: "tt0816692",
+    imdbRating: "8.7",
+    awards: "1 Oscar kazandı (En İyi Görsel Efekt) · 5 Oscar adaylığı",
+    summary: "İnsanlığın geleceğini kurtarmak için bir solucan deliğinden geçerek yeni gezegenler arayan kâşiflerin hikâyesi.",
+  },
+  {
+    id: "award_darkknight",
+    title: "Kara Şövalye (The Dark Knight)",
+    searchTerm: "The Dark Knight",
+    genre: "Aksiyon · Suç",
+    year: "2008",
+    imdbId: "tt0468569",
+    imdbRating: "9.0",
+    awards: "2 Oscar kazandı (En İyi Yardımcı Erkek Oyuncu, Ses Kurgusu) · 8 Oscar adaylığı",
+    summary: "Batman, Gotham şehrini kaosa sürükleyen Joker'e karşı en zorlu sınavını verir.",
+  },
+  {
+    id: "award_flow",
+    title: "Flow (Akış)",
+    searchTerm: "Flow",
+    genre: "Animasyon · Macera",
+    year: "2024",
+    imdbId: "tt4772188",
+    imdbRating: "7.9",
+    awards: "1 Oscar kazandı (En İyi Animasyon) · Altın Küre kazandı",
+    summary: "Büyük bir selin ardından hayatta kalmak için tek bir teknede buluşan hayvanların sözsüz, büyüleyici yolculuğu.",
+  },
+];
+
+async function fetchAwardedCinemaPicks(): Promise<MediaCardItem[]> {
+  return Promise.all(
+    AWARDED_CINEMA_SEEDS.map(async (seed) => {
+      let poster: string | null = null;
+      let previewVideoUrl: string | null = null;
+      try {
+        const res = await fetch(
+          `https://itunes.apple.com/search?term=${encodeURIComponent(seed.searchTerm)}&media=movie&country=us&limit=1`,
+          { next: { revalidate: 86400 }, signal: AbortSignal.timeout(4000) }
+        );
+        if (res.ok) {
+          const data = (await res.json()) as { results?: ItunesSearchResult[] };
+          const hit = data.results?.[0];
+          if (hit?.artworkUrl100) {
+            poster = safeHttpsUrl(
+              hit.artworkUrl100.replace(/\/\d+x\d+bb\./, "/600x600bb.")
+            );
+          }
+          previewVideoUrl = safeHttpsUrl(hit?.previewUrl ?? null);
+        }
+      } catch {
+        // ignore
+      }
+
+      const omdb = await fetchOmdbEnrichment({
+        imdbId: seed.imdbId,
+        title: seed.searchTerm,
+        kind: "movie",
+      });
+
+      return {
+        id: seed.id,
+        kind: "movie" as const,
+        title: seed.title,
+        originalTitle: seed.searchTerm,
+        genre: seed.genre,
+        releaseDateLabel: seed.year,
+        summary: seed.summary,
+        poster,
+        imdbRating: omdb?.imdbRating ?? seed.imdbRating,
+        imdbId: seed.imdbId,
+        tmdbRating: null,
+        awards: omdb?.awards ?? seed.awards,
+        youtubeTrailerKey: null,
+        previewVideoUrl,
+        trailerSearchUrl: buildYoutubeTrailerSearch(seed.title, "movie"),
+        imdbUrl: buildImdbSearchUrl(seed.searchTerm, seed.imdbId),
+      } satisfies MediaCardItem;
+    })
+  );
 }
 
 export async function fetchMediaHub(): Promise<MediaHubBundle> {
@@ -1202,22 +1401,19 @@ export async function fetchMediaHub(): Promise<MediaHubBundle> {
     series = tv;
     awardedPicks = top;
   } else {
-    // Sıfır-anahtar zengin kaynak (filmler ve diziler tamamen ayrı, 2024 ve eski filmler filtrelenmiş)
-    const [itunesBundle, upcomingTv, tvShows] = await Promise.all([
+    // Sıfır-anahtar zengin kaynak (her sekme tamamen farklı ve özgün)
+    const [itunesBundle, upcomingTv, tvShows, awarded] = await Promise.all([
       fetchItunesRecentAndUpcomingMovies(),
       fetchUpcomingTvMazePremieres(),
       fetchTvMazeShowsWithImdb(),
+      fetchAwardedCinemaPicks(),
     ]);
 
     upcomingMovies = itunesBundle.upcoming;
     upcomingSeries = upcomingTv;
     nowPlayingMovies = itunesBundle.nowPlaying;
     series = tvShows;
-    awardedPicks = [...itunesBundle.nowPlaying, ...itunesBundle.upcoming, ...tvShows]
-      .filter((x) => Boolean(x.awards) || Number(x.imdbRating ?? 0) >= 8.0)
-      .sort(
-        (a, b) => Number(b.imdbRating ?? 0) - Number(a.imdbRating ?? 0)
-      );
+    awardedPicks = awarded;
   }
 
   return {

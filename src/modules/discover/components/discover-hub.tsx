@@ -80,7 +80,7 @@ export function DiscoverHub() {
 
   const loadMedia = useCallback(async (bypass = false) => {
     await Promise.resolve();
-    const key = "yp_discover_media_v4";
+    const key = "yp_discover_media_v5";
     if (!bypass) {
       try {
         const raw = sessionStorage.getItem(key);
