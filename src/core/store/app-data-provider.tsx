@@ -49,6 +49,7 @@ import {
 import type { TodoItem, TodoListType } from "@/modules/todos/types";
 import type { InvestmentHolding } from "@/modules/finance/holdings-types";
 import type { RecurringTemplate } from "@/modules/finance/recurring-types";
+import type { PersonDebtItem } from "@/modules/finance/person-debts-types";
 import {
   DEFAULT_SHIFT_SETTINGS,
   INITIAL_SHIFT_SCHEDULE,
@@ -97,6 +98,7 @@ interface ExtendedDashboardLayout {
   chiefSchedules?: DutyChiefSchedule[];
   holdings?: InvestmentHolding[];
   recurringTemplates?: RecurringTemplate[];
+  personDebts?: PersonDebtItem[];
 }
 
 interface AppDataContextValue {
@@ -121,16 +123,33 @@ interface AppDataContextValue {
   togglePrivacyMode: () => void;
   recurringTemplates: RecurringTemplate[];
   saveRecurringTemplates: (next: RecurringTemplate[]) => Promise<void>;
+  personDebts: PersonDebtItem[];
+  savePersonDebts: (next: PersonDebtItem[]) => Promise<void>;
   restoreBackupPayload: (patch: {
     todos?: TodoItem[];
     shiftSchedules?: ShiftSchedule[];
     shiftSettings?: ShiftSettings;
     chiefSchedules?: DutyChiefSchedule[];
     holdings?: InvestmentHolding[];
+    recurringTemplates?: RecurringTemplate[];
+    personDebts?: PersonDebtItem[];
     cards?: ProfileRow["dashboard_layout"]["cards"];
     theme?: ThemePreference;
     cycleStartDay?: number;
-  }) => Promise<void>;
+    categories?: Array<{ name: string; color: string }>;
+    accounts?: Array<{
+      name: string;
+      account_type: AccountType;
+      icon: AccountIconKey;
+      color: string;
+      balance: number;
+      credit_limit?: number;
+      statement_day?: number;
+      due_day?: number;
+      cycle_statement_total?: number;
+      is_favorite?: boolean;
+    }>;
+  }) => Promise<{ restoredAccounts: number; restoredCategories: number }>;
   currency: CurrencyCode;
   cycleStartDay: number;
   visibleModules: ModuleVisibilityMap;
@@ -638,6 +657,14 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     [extendedLayout]
   );
 
+  const personDebts: PersonDebtItem[] = useMemo(
+    () =>
+      Array.isArray(extendedLayout?.personDebts)
+        ? extendedLayout.personDebts
+        : [],
+    [extendedLayout]
+  );
+
   const persistLayoutPatch = useCallback(
     async (patch: Partial<ExtendedDashboardLayout>) => {
       if (!user) return;
@@ -649,6 +676,7 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
         chiefSchedules,
         holdings,
         recurringTemplates,
+        personDebts,
       };
       const nextLayout: ExtendedDashboardLayout = {
         ...currentLayout,
@@ -683,6 +711,7 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
       chiefSchedules,
       holdings,
       recurringTemplates,
+      personDebts,
       commitWorkspace,
       supabase,
     ]
@@ -691,6 +720,13 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
   const saveRecurringTemplates = useCallback(
     async (next: RecurringTemplate[]) => {
       await persistLayoutPatch({ recurringTemplates: next });
+    },
+    [persistLayoutPatch]
+  );
+
+  const savePersonDebts = useCallback(
+    async (next: PersonDebtItem[]) => {
+      await persistLayoutPatch({ personDebts: next });
     },
     [persistLayoutPatch]
   );
@@ -2493,7 +2529,7 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
   const restoreBackupPayload: AppDataContextValue["restoreBackupPayload"] =
     useCallback(
       async (patch) => {
-        if (!user) return;
+        if (!user) return { restoredAccounts: 0, restoredCategories: 0 };
         const layoutPatch: Parameters<typeof persistLayoutPatch>[0] = {};
         if (patch.todos) layoutPatch.todos = patch.todos;
         if (patch.shiftSchedules) {
@@ -2504,6 +2540,12 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
           layoutPatch.chiefSchedules = patch.chiefSchedules;
         }
         if (patch.holdings) layoutPatch.holdings = patch.holdings;
+        if (patch.recurringTemplates) {
+          layoutPatch.recurringTemplates = patch.recurringTemplates;
+        }
+        if (patch.personDebts) {
+          layoutPatch.personDebts = patch.personDebts;
+        }
         if (patch.cards) layoutPatch.cards = patch.cards;
 
         if (Object.keys(layoutPatch).length > 0) {
@@ -2515,9 +2557,66 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
         if (typeof patch.cycleStartDay === "number") {
           await updateCycleStartDay(patch.cycleStartDay);
         }
+
+        let restoredCategories = 0;
+        if (Array.isArray(patch.categories) && patch.categories.length > 0) {
+          const existingCatNames = new Set(
+            workspaceRef.current.categories.map((c) =>
+              c.name.trim().toLowerCase()
+            )
+          );
+          for (const cat of patch.categories) {
+            const clean = cat.name?.trim();
+            if (!clean || existingCatNames.has(clean.toLowerCase())) continue;
+            const res = await createCategory(clean, cat.color || "#2563eb");
+            if (res.ok) {
+              existingCatNames.add(clean.toLowerCase());
+              restoredCategories += 1;
+            }
+          }
+        }
+
+        let restoredAccounts = 0;
+        if (Array.isArray(patch.accounts) && patch.accounts.length > 0) {
+          const existingAccNames = new Set(
+            workspaceRef.current.accounts.map((a) =>
+              a.name.trim().toLowerCase()
+            )
+          );
+          for (const acc of patch.accounts) {
+            const clean = acc.name?.trim();
+            if (!clean || existingAccNames.has(clean.toLowerCase())) continue;
+            const res = await createAccount({
+              name: clean,
+              accountType: acc.account_type || "bank",
+              icon: acc.icon || "wallet",
+              color: acc.color || "#2563eb",
+              balance: Number(acc.balance) || 0,
+              creditLimit: Number(acc.credit_limit) || 0,
+              statementDay: Number(acc.statement_day) || 15,
+              dueDay: Number(acc.due_day) || 24,
+              cycleStatementTotal: Number(acc.cycle_statement_total) || 0,
+              isFavorite: Boolean(acc.is_favorite),
+            });
+            if (res.ok) {
+              existingAccNames.add(clean.toLowerCase());
+              restoredAccounts += 1;
+            }
+          }
+        }
+
         await fetchWorkspace(user.id);
+        return { restoredAccounts, restoredCategories };
       },
-      [user, persistLayoutPatch, updateTheme, updateCycleStartDay, fetchWorkspace]
+      [
+        user,
+        persistLayoutPatch,
+        updateTheme,
+        updateCycleStartDay,
+        createCategory,
+        createAccount,
+        fetchWorkspace,
+      ]
     );
 
   const value: AppDataContextValue = {
@@ -2542,6 +2641,8 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     togglePrivacyMode,
     recurringTemplates,
     saveRecurringTemplates,
+    personDebts,
+    savePersonDebts,
     restoreBackupPayload,
     currency,
     cycleStartDay,

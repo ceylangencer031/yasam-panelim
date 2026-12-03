@@ -115,6 +115,7 @@ export function useNotifications() {
   const {
     accounts,
     installmentPlans,
+    personDebts,
     budgets,
     transactions,
     categories,
@@ -296,6 +297,37 @@ export function useNotifications() {
       }
     }
 
+    // 1.5 Kişi borç/alacak vade hatırlatmaları (<= 3 gün veya gecikmiş)
+    if (prefs.installments && visibleModules.finance !== false) {
+      const threeDaysLater = addDaysIso(today, 3);
+      for (const pd of personDebts) {
+        if (pd.settledAt || !pd.dueDate) continue;
+        if (pd.dueDate <= threeDaysLater) {
+          const remaining = Math.max(
+            Math.round((pd.totalAmount - pd.paidAmount) * 100) / 100,
+            0
+          );
+          if (remaining <= 0) continue;
+          const isOverdue = pd.dueDate < today;
+          const isToday = pd.dueDate === today;
+          const dirLabel = pd.direction === "receivable" ? "Alacak" : "Borç";
+          items.push({
+            id: `pdebt-${pd.id}-${pd.dueDate}`,
+            category: "installment",
+            severity: isOverdue || isToday ? "urgent" : "warning",
+            title: isOverdue
+              ? `Geciken ${dirLabel}: ${pd.personName}`
+              : isToday
+                ? `Bugün ${dirLabel} Vadesi: ${pd.personName}`
+                : `Yaklaşan ${dirLabel}: ${pd.personName}`,
+            description: `Kalan ${formatCurrency(remaining, currency)} (${formatDateTr(pd.dueDate)})${pd.note ? ` · ${pd.note}` : ""}`,
+            href: "/finans?sekme=reports",
+            dateLabel: formatDateTr(pd.dueDate),
+          });
+        }
+      }
+    }
+
     // 2. Bütçe aşımı ve %80+ uyarıları
     if (prefs.budgets && budgets.length > 0) {
       const cycle = getBillingCycleRange(cycleStartDay, 0);
@@ -407,6 +439,7 @@ export function useNotifications() {
     currency,
     cycleStartDay,
     installmentPlans,
+    personDebts,
     prefs,
     shiftSchedules,
     shiftSettings.myStaffName,
