@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import {
   CheckCircle2,
   Coins,
+  Pencil,
   Plus,
   RotateCcw,
   Trash2,
@@ -24,6 +25,7 @@ export function PersonDebtsPanel({ hideBalances }: { hideBalances: boolean }) {
   const { personDebts, savePersonDebts, currency } = useAppData();
 
   const [formOpen, setFormOpen] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [personName, setPersonName] = useState("");
   const [direction, setDirection] = useState<PersonDebtDirection>("receivable");
   const [amountStr, setAmountStr] = useState("");
@@ -71,18 +73,63 @@ export function PersonDebtsPanel({ hideBalances }: { hideBalances: boolean }) {
     });
   }, [personDebts, filter]);
 
-  function handleAdd(e: React.FormEvent) {
+  function resetForm() {
+    setEditingId(null);
+    setPersonName("");
+    setDirection("receivable");
+    setAmountStr("");
+    setDueDate("");
+    setNote("");
+    setFormOpen(false);
+  }
+
+  function startEdit(item: PersonDebtItem) {
+    setEditingId(item.id);
+    setPersonName(item.personName);
+    setDirection(item.direction);
+    setAmountStr(String(item.totalAmount));
+    setDueDate(item.dueDate ?? "");
+    setNote(item.note ?? "");
+    setFormOpen(true);
+  }
+
+  function handleSave(e: React.FormEvent) {
     e.preventDefault();
     const cleaned = Number(
       amountStr.trim().replace(/\./g, "").replace(",", ".")
     );
     if (!personName.trim() || !Number.isFinite(cleaned) || cleaned <= 0) return;
 
+    const roundedAmount = Math.round(cleaned * 100) / 100;
+
+    if (editingId) {
+      const next = personDebts.map((x) => {
+        if (x.id !== editingId) return x;
+        const clampedPaid = Math.min(x.paidAmount, roundedAmount);
+        return {
+          ...x,
+          personName: personName.trim(),
+          direction,
+          totalAmount: roundedAmount,
+          paidAmount: clampedPaid,
+          dueDate: dueDate || null,
+          note: note.trim(),
+          settledAt:
+            clampedPaid >= roundedAmount
+              ? x.settledAt ?? new Date().toISOString()
+              : null,
+        };
+      });
+      void savePersonDebts(next);
+      resetForm();
+      return;
+    }
+
     const nextItem: PersonDebtItem = {
       id: `pd_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       personName: personName.trim(),
       direction,
-      totalAmount: Math.round(cleaned * 100) / 100,
+      totalAmount: roundedAmount,
       paidAmount: 0,
       dueDate: dueDate || null,
       note: note.trim(),
@@ -90,11 +137,7 @@ export function PersonDebtsPanel({ hideBalances }: { hideBalances: boolean }) {
       settledAt: null,
     };
     void savePersonDebts([nextItem, ...personDebts]);
-    setPersonName("");
-    setAmountStr("");
-    setDueDate("");
-    setNote("");
-    setFormOpen(false);
+    resetForm();
   }
 
   function handleRecordPartial(item: PersonDebtItem) {
@@ -141,6 +184,9 @@ export function PersonDebtsPanel({ hideBalances }: { hideBalances: boolean }) {
 
   function handleDelete(id: string) {
     void savePersonDebts(personDebts.filter((x) => x.id !== id));
+    if (editingId === id) {
+      resetForm();
+    }
   }
 
   return (
@@ -162,7 +208,14 @@ export function PersonDebtsPanel({ hideBalances }: { hideBalances: boolean }) {
 
         <button
           type="button"
-          onClick={() => setFormOpen((v) => !v)}
+          onClick={() => {
+            if (formOpen && editingId) {
+              resetForm();
+            } else {
+              setEditingId(null);
+              setFormOpen((v) => !v);
+            }
+          }}
           className="inline-flex items-center gap-1 rounded-xl bg-[var(--accent)] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[var(--accent-hover)] cursor-pointer"
         >
           <Plus className="h-3.5 w-3.5" />
@@ -199,10 +252,10 @@ export function PersonDebtsPanel({ hideBalances }: { hideBalances: boolean }) {
         </div>
       </div>
 
-      {/* Yeni Kişi Ekleme Formu */}
+      {/* Yeni Kişi / Düzenleme Formu */}
       {formOpen && (
         <form
-          onSubmit={handleAdd}
+          onSubmit={handleSave}
           className="grid gap-2.5 rounded-xl border border-[var(--border-default)] bg-[var(--bg-page)]/70 p-3.5 sm:grid-cols-6"
         >
           <input
@@ -241,12 +294,23 @@ export function PersonDebtsPanel({ hideBalances }: { hideBalances: boolean }) {
             title="Vade tarihi (opsiyonel)"
             className="rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2.5 py-2 text-xs"
           />
-          <button
-            type="submit"
-            className="rounded-lg bg-[var(--accent)] px-3 py-2 text-xs font-semibold text-white hover:bg-[var(--accent-hover)] cursor-pointer"
-          >
-            Kaydet
-          </button>
+          <div className="flex gap-1.5">
+            <button
+              type="submit"
+              className="flex-1 rounded-lg bg-[var(--accent)] px-3 py-2 text-xs font-semibold text-white hover:bg-[var(--accent-hover)] cursor-pointer"
+            >
+              {editingId ? "Güncelle" : "Kaydet"}
+            </button>
+            {editingId && (
+              <button
+                type="button"
+                onClick={resetForm}
+                className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] px-2.5 py-2 text-xs text-[var(--text-muted)] cursor-pointer"
+              >
+                İptal
+              </button>
+            )}
+          </div>
           <input
             type="text"
             placeholder="Not (opsiyonel — ör. Elden verildi)"
@@ -442,6 +506,15 @@ export function PersonDebtsPanel({ hideBalances }: { hideBalances: boolean }) {
                       Tekrar Aç
                     </button>
                   )}
+                  <button
+                    type="button"
+                    onClick={() => startEdit(item)}
+                    aria-label="Kaydı düzenle"
+                    title="Düzenle"
+                    className="rounded-lg p-1 text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] cursor-pointer"
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                  </button>
                   <button
                     type="button"
                     onClick={() => handleDelete(item.id)}
