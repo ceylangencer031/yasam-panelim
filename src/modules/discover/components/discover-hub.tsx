@@ -10,13 +10,12 @@ import {
   Sparkles,
   ExternalLink,
   RefreshCw,
-  Tv,
-  Star,
 } from "lucide-react";
 import type {
   GamesHubBundle,
   MediaHubBundle,
 } from "@/modules/discover/service";
+import { MediaCinemaView } from "@/modules/discover/components/media-cinema-view";
 
 function formatShortDateTr(iso: string | null): string {
   if (!iso) return "";
@@ -81,7 +80,7 @@ export function DiscoverHub() {
 
   const loadMedia = useCallback(async (bypass = false) => {
     await Promise.resolve();
-    const key = "yp_discover_media_v1";
+    const key = "yp_discover_media_v2";
     if (!bypass) {
       try {
         const raw = sessionStorage.getItem(key);
@@ -421,120 +420,17 @@ export function DiscoverHub() {
       {/* ================== FİLM & DİZİ SEKMESİ ================== */}
       {tab === "media" && (
         <div className="space-y-6">
-          <p className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] px-4 py-2.5 text-xs text-[var(--text-secondary)]">
-            Dijital mağazalara ve resmi yayın platformlarına yeni düşen güncel
-            filmler ile bugün yayınlanan yeni dizi bölümleri listelenir.
-          </p>
-
           {loadingMedia && !media ? (
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 animate-pulse">
-              <div className="h-40 rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)]" />
-              <div className="h-40 rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)]" />
-              <div className="h-40 rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)]" />
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 animate-pulse">
+              <div className="h-52 rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)]" />
+              <div className="h-52 rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)]" />
+              <div className="h-52 rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)]" />
+              <div className="h-52 rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)]" />
+              <div className="h-52 rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)]" />
+              <div className="h-52 rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)]" />
             </div>
           ) : media ? (
-            <>
-              {/* Dijitale Yeni Düşen Popüler Filmler */}
-              <section className="space-y-3">
-                <h2 className="inline-flex items-center gap-2 text-sm font-semibold text-[var(--text-primary)]">
-                  <Film className="h-4 w-4 text-[var(--accent)]" />
-                  Dijitalde Öne Çıkan Yeni Filmler (Türkiye)
-                </h2>
-                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                  {media.movies.map((m) => (
-                    <a
-                      key={m.id}
-                      href={m.link}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="flex gap-3 rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-3 transition-colors hover:border-[var(--accent)]"
-                    >
-                      <div className="relative h-24 w-16 shrink-0 overflow-hidden rounded-xl bg-[var(--bg-subtle)]">
-                        {m.poster && (
-                          <Image
-                            src={m.poster}
-                            alt={m.title}
-                            fill
-                            unoptimized
-                            className="object-cover"
-                          />
-                        )}
-                      </div>
-                      <div className="min-w-0 flex-1 space-y-1">
-                        <p className="line-clamp-2 text-sm font-semibold text-[var(--text-primary)]">
-                          {m.title}
-                        </p>
-                        <p className="text-[11px] font-medium text-[var(--accent)]">
-                          {m.genre}
-                          {m.releaseDateLabel ? ` · ${m.releaseDateLabel}` : ""}
-                        </p>
-                        {m.summary && (
-                          <p className="line-clamp-2 text-[11px] text-[var(--text-muted)]">
-                            {m.summary}
-                          </p>
-                        )}
-                      </div>
-                    </a>
-                  ))}
-                </div>
-              </section>
-
-              {/* Bugün Dijital Platformlarda Yayınlanan Yeni Dizi Bölümleri */}
-              <section className="space-y-3">
-                <h2 className="inline-flex items-center gap-2 text-sm font-semibold text-[var(--text-primary)]">
-                  <Tv className="h-4 w-4 text-[var(--accent)]" />
-                  Dijital Platformlarda Bugün Yayınlanan Diziler
-                </h2>
-                {media.seriesEpisodes.length === 0 ? (
-                  <p className="rounded-2xl border border-dashed border-[var(--border-strong)] p-5 text-xs text-[var(--text-muted)]">
-                    Bugün için öne çıkan yeni dijital dizi bölümü bulunamadı.
-                  </p>
-                ) : (
-                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                    {media.seriesEpisodes.map((ep) => (
-                      <a
-                        key={ep.id}
-                        href={ep.link}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="flex gap-3 rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-3 transition-colors hover:border-[var(--accent)]"
-                      >
-                        <div className="relative h-22 w-16 shrink-0 overflow-hidden rounded-xl bg-[var(--bg-subtle)]">
-                          {ep.poster && (
-                            <Image
-                              src={ep.poster}
-                              alt={ep.showName}
-                              fill
-                              unoptimized
-                              className="object-cover"
-                            />
-                          )}
-                        </div>
-                        <div className="min-w-0 flex-1 space-y-1">
-                          <p className="truncate text-sm font-semibold text-[var(--text-primary)]">
-                            {ep.showName}
-                          </p>
-                          <p className="truncate text-xs text-[var(--text-secondary)]">
-                            S{ep.season} B{ep.episode} · {ep.episodeTitle}
-                          </p>
-                          <div className="flex items-center gap-2 text-[11px] text-[var(--text-muted)]">
-                            <span className="rounded bg-[var(--bg-subtle)] px-1.5 py-0.5 font-medium">
-                              {ep.network}
-                            </span>
-                            {ep.rating && (
-                              <span className="inline-flex items-center gap-0.5 font-semibold text-amber-600 dark:text-amber-400">
-                                <Star className="h-3 w-3 fill-current" />
-                                {ep.rating.toFixed(1)}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      </a>
-                    ))}
-                  </div>
-                )}
-              </section>
-            </>
+            <MediaCinemaView media={media} />
           ) : null}
         </div>
       )}
