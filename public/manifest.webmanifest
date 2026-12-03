@@ -22,5 +22,35 @@
       "type": "image/png",
       "purpose": "any maskable"
     }
+  ],
+  "shortcuts": [
+    {
+      "name": "+ İşlem Ekle",
+      "short_name": "İşlem Ekle",
+      "description": "Hızlıca yeni gelir veya gider ekle",
+      "url": "/finans?hizli=islem",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Rahatlama & Kişiler",
+      "short_name": "Rahatlama",
+      "description": "Borç bitirme analizi ve kişi borç/alacak defteri",
+      "url": "/finans?sekme=reports",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Nöbet Çizelgem",
+      "short_name": "Nöbetim",
+      "description": "Güncel nöbet çizelgesini aç",
+      "url": "/nobet",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Yapılacaklar",
+      "short_name": "Görevler",
+      "description": "Görev, market ve hatırlatıcı listesini aç",
+      "url": "/yapilacaklar",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
+    }
   ]
 }

@@ -22,8 +22,15 @@ function FinancePageInner() {
   const initialTab = VALID_TABS.includes(rawTab as FastFinanceTab)
     ? (rawTab as FastFinanceTab)
     : "overview";
+  const initialQuickAction =
+    searchParams.get("hizli") === "islem" ? "tx" : null;
 
-  return <FastFinanceHub initialTab={initialTab} />;
+  return (
+    <FastFinanceHub
+      initialTab={initialTab}
+      initialQuickAction={initialQuickAction}
+    />
+  );
 }
 
 export default function FinancePage() {

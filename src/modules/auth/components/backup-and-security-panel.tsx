@@ -31,6 +31,9 @@ import type {
   ShiftSettings,
 } from "@/modules/shifts/data";
 import type { InvestmentHolding } from "@/modules/finance/holdings-types";
+import type { RecurringTemplate } from "@/modules/finance/recurring-types";
+import type { PersonDebtItem } from "@/modules/finance/person-debts-types";
+import type { AccountRow } from "@/modules/finance/accounts-types";
 
 interface YonetimBackupFile {
   version: number;
@@ -46,9 +49,11 @@ interface YonetimBackupFile {
   shiftSettings?: ShiftSettings;
   chiefSchedules?: DutyChiefSchedule[];
   holdings?: InvestmentHolding[];
-  accounts?: unknown[];
+  recurringTemplates?: RecurringTemplate[];
+  personDebts?: PersonDebtItem[];
+  accounts?: AccountRow[];
   transactions?: unknown[];
-  categories?: unknown[];
+  categories?: Array<{ name: string; color: string }>;
   budgets?: unknown[];
   installmentPlans?: unknown[];
 }
@@ -67,6 +72,8 @@ export function BackupAndSecurityPanel() {
     shiftSettings,
     chiefSchedules,
     holdings,
+    recurringTemplates,
+    personDebts,
     moduleOrder,
     visibleModules,
     currency,
@@ -166,6 +173,8 @@ export function BackupAndSecurityPanel() {
       shiftSettings,
       chiefSchedules,
       holdings,
+      recurringTemplates,
+      personDebts,
       accounts,
       transactions,
       categories,
@@ -201,7 +210,7 @@ export function BackupAndSecurityPanel() {
         return;
       }
 
-      await restoreBackupPayload({
+      const result = await restoreBackupPayload({
         todos: Array.isArray(parsed.todos) ? parsed.todos : undefined,
         shiftSchedules: Array.isArray(parsed.shiftSchedules)
           ? parsed.shiftSchedules
@@ -211,13 +220,23 @@ export function BackupAndSecurityPanel() {
           ? parsed.chiefSchedules
           : undefined,
         holdings: Array.isArray(parsed.holdings) ? parsed.holdings : undefined,
+        recurringTemplates: Array.isArray(parsed.recurringTemplates)
+          ? parsed.recurringTemplates
+          : undefined,
+        personDebts: Array.isArray(parsed.personDebts)
+          ? parsed.personDebts
+          : undefined,
         cards: Array.isArray(parsed.cards) ? parsed.cards : undefined,
         theme: parsed.profile?.theme,
         cycleStartDay: parsed.profile?.cycleStartDay,
+        categories: Array.isArray(parsed.categories)
+          ? parsed.categories
+          : undefined,
+        accounts: Array.isArray(parsed.accounts) ? parsed.accounts : undefined,
       });
 
       setBackupMsg(
-        `Yedek geri yüklendi (${parsed.todos?.length ?? 0} görev, ${parsed.shiftSchedules?.length ?? 0} nöbet çizelgesi, ${parsed.holdings?.length ?? 0} varlık).`
+        `Yedek geri yüklendi (${result.restoredAccounts} yeni hesap, ${result.restoredCategories} yeni kategori, ${parsed.todos?.length ?? 0} görev, ${parsed.personDebts?.length ?? 0} kişi kaydı, ${parsed.holdings?.length ?? 0} varlık).`
       );
     } catch {
       setBackupMsg("Yedek dosyası okunamadı veya bozuk.");

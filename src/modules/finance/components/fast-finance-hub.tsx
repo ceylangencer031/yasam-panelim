@@ -52,6 +52,7 @@ import { FastInstallmentsTab } from "./fast-installments-tab";
 import { FinanceScreenshotModal } from "./finance-screenshot-modal";
 import { RecurringTemplatesPanel } from "./recurring-templates-panel";
 import { DebtReliefPlanner } from "./debt-relief-planner";
+import { PersonDebtsPanel } from "./person-debts-panel";
 import {
   computeHoldingValueTry,
   PortfolioAssetsTab,
@@ -80,8 +81,10 @@ function parseTurkishNumber(raw: string): number {
 
 export function FastFinanceHub({
   initialTab = "overview",
+  initialQuickAction = null,
 }: {
   initialTab?: FastFinanceTab;
+  initialQuickAction?: "tx" | null;
 }) {
   const {
     accounts,
@@ -116,7 +119,7 @@ export function FastFinanceHub({
 
   // Modallar
   const [addAccountOpen, setAddAccountOpen] = useState(false);
-  const [addTxOpen, setAddTxOpen] = useState(false);
+  const [addTxOpen, setAddTxOpen] = useState(initialQuickAction === "tx");
   const [screenshotOpen, setScreenshotOpen] = useState(false);
 
   // İşlem (isim/fiyat/tarih/not) düzenleme durumu
@@ -1256,6 +1259,7 @@ export function FastFinanceHub({
       {activeTab === "reports" && (
         <div className="space-y-5">
           <DebtReliefPlanner cycle={cycle} hideBalances={hideBalances} />
+          <PersonDebtsPanel hideBalances={hideBalances} />
 
           <section className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-5 space-y-4">
             <h2 className="text-sm font-semibold text-[var(--text-primary)]">
