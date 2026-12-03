@@ -23,7 +23,13 @@ import type {
   MediaHubBundle,
 } from "@/modules/discover/service";
 
-type CinemaSubTab = "upcoming" | "now_playing" | "series" | "awarded" | "watchlist";
+type CinemaSubTab =
+  | "upcoming_movies"
+  | "upcoming_series"
+  | "now_playing"
+  | "series"
+  | "awarded"
+  | "watchlist";
 
 const WATCHLIST_STORAGE_KEY = "yonetim_media_watchlist_v1";
 
@@ -43,7 +49,7 @@ function loadStoredWatchlist(): MediaCardItem[] {
 }
 
 export function MediaCinemaView({ media }: { media: MediaHubBundle }) {
-  const [subTab, setSubTab] = useState<CinemaSubTab>("upcoming");
+  const [subTab, setSubTab] = useState<CinemaSubTab>("upcoming_movies");
   const [query, setQuery] = useState("");
   const [onlyAwarded, setOnlyAwarded] = useState(false);
   const [watchlist, setWatchlist] = useState<MediaCardItem[]>([]);
@@ -85,7 +91,8 @@ export function MediaCinemaView({ media }: { media: MediaHubBundle }) {
 
   const activeItems = useMemo(() => {
     let base: MediaCardItem[] = [];
-    if (subTab === "upcoming") base = media.upcomingMovies ?? [];
+    if (subTab === "upcoming_movies") base = media.upcomingMovies ?? [];
+    else if (subTab === "upcoming_series") base = media.upcomingSeries ?? [];
     else if (subTab === "now_playing") base = media.nowPlayingMovies ?? [];
     else if (subTab === "series") base = media.series ?? [];
     else if (subTab === "awarded") base = media.awardedPicks ?? [];
@@ -101,9 +108,10 @@ export function MediaCinemaView({ media }: { media: MediaHubBundle }) {
   }, [media, subTab, watchlist, query, onlyAwarded]);
 
   const tabs: { id: CinemaSubTab; label: string; count: number; icon: typeof Film }[] = [
-    { id: "upcoming", label: "Yakında Çıkacaklar", count: media.upcomingMovies?.length ?? 0, icon: Calendar },
+    { id: "upcoming_movies", label: "Yakında Filmler", count: media.upcomingMovies?.length ?? 0, icon: Calendar },
+    { id: "upcoming_series", label: "Yakında Diziler", count: media.upcomingSeries?.length ?? 0, icon: Tv },
     { id: "now_playing", label: "Vizyonda & Yeni", count: media.nowPlayingMovies?.length ?? 0, icon: Film },
-    { id: "series", label: "Diziler", count: media.series?.length ?? 0, icon: Tv },
+    { id: "series", label: "Popüler Diziler", count: media.series?.length ?? 0, icon: Tv },
     { id: "awarded", label: "Ödüllü & Yüksek IMDb", count: media.awardedPicks?.length ?? 0, icon: Trophy },
     { id: "watchlist", label: "İzleme Listem", count: watchlist.length, icon: Bookmark },
   ];
