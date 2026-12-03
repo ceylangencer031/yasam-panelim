@@ -761,18 +761,297 @@ interface ItunesSearchResult {
 }
 
 async function lookupItunesPreview(
-  title: string
+  title: string,
+  country: "tr" | "us" = "tr"
 ): Promise<string | null> {
   try {
     const res = await fetch(
-      `https://itunes.apple.com/search?term=${encodeURIComponent(title)}&media=movie&country=tr&limit=1`,
-      { next: { revalidate: 86400 } }
+      `https://itunes.apple.com/search?term=${encodeURIComponent(title)}&media=movie&country=${country}&limit=1`,
+      { next: { revalidate: 86400 }, signal: AbortSignal.timeout(4000) }
     );
     if (!res.ok) return null;
     const data = (await res.json()) as { results?: ItunesSearchResult[] };
-    return safeHttpsUrl(data.results?.[0]?.previewUrl ?? null);
+    const url = safeHttpsUrl(data.results?.[0]?.previewUrl ?? null);
+    if (url || country === "us") return url;
+    return lookupItunesPreview(title, "us");
   } catch {
     return null;
+  }
+}
+
+async function lookupImdbIdPublic(
+  title: string
+): Promise<{ imdbId: string | null }> {
+  try {
+    const cleaned = title
+      .toLowerCase()
+      .replace(/[^a-z0-9\s]/g, " ")
+      .trim();
+    const firstChar = cleaned[0];
+    if (!firstChar || !/[a-z0-9]/.test(firstChar)) return { imdbId: null };
+    const slug = encodeURIComponent(cleaned.slice(0, 40).replace(/\s+/g, "_"));
+    const res = await fetch(
+      `https://v3.sg.media-imdb.com/suggestion/${firstChar}/${slug}.json`,
+      { next: { revalidate: 86400 }, signal: AbortSignal.timeout(3500) }
+    );
+    if (!res.ok) return { imdbId: null };
+    const data = (await res.json()) as {
+      d?: Array<{ id?: string; l?: string; qid?: string }>;
+    };
+    const match = (data.d ?? []).find(
+      (item) =>
+        item.id &&
+        /^tt\d+$/.test(item.id) &&
+        (item.qid === "movie" ||
+          item.qid === "tvSeries" ||
+          item.qid === "tvMiniSeries")
+    );
+    return { imdbId: match?.id ?? null };
+  } catch {
+    return { imdbId: null };
+  }
+}
+
+interface ItunesRssEntryFull extends ItunesEntry {
+  "im:releaseDate"?: {
+    label?: string;
+    attributes?: { label?: string };
+  };
+}
+
+async function fetchUpcomingItunesMovies(): Promise<MediaCardItem[]> {
+  try {
+    const [trRes, usRes] = await Promise.all([
+      fetch("https://itunes.apple.com/tr/rss/topmovies/limit=30/json", {
+        next: { revalidate: 3600 },
+        signal: AbortSignal.timeout(5000),
+      }).catch(() => null),
+      fetch("https://itunes.apple.com/us/rss/topmovies/limit=40/json", {
+        next: { revalidate: 3600 },
+        signal: AbortSignal.timeout(5000),
+      }).catch(() => null),
+    ]);
+
+    const entries: Array<{ entry: ItunesRssEntryFull; region: "tr" | "us" }> =
+      [];
+
+    if (trRes?.ok) {
+      const data = (await trRes.json()) as {
+        feed?: { entry?: ItunesRssEntryFull[] };
+      };
+      for (const e of data.feed?.entry ?? []) {
+        entries.push({ entry: e, region: "tr" });
+      }
+    }
+    if (usRes?.ok) {
+      const data = (await usRes.json()) as {
+        feed?: { entry?: ItunesRssEntryFull[] };
+      };
+      for (const e of data.feed?.entry ?? []) {
+        entries.push({ entry: e, region: "us" });
+      }
+    }
+
+    const seen = new Set<string>();
+    const parsed = entries
+      .map(({ entry: e, region }, idx) => {
+        const title = (e["im:name"]?.label ?? "").trim();
+        if (!title) return null;
+        const norm = title.toLowerCase();
+        if (seen.has(norm)) return null;
+        seen.add(norm);
+
+        const isoDate = e["im:releaseDate"]?.label ?? "";
+        const ts = isoDate ? Date.parse(isoDate) : 0;
+        const imgs = e["im:image"] ?? [];
+        const largestImg = imgs[imgs.length - 1]?.label ?? null;
+        const hiResPoster = largestImg
+          ? largestImg.replace(/\/\d+x\d+bb\./, "/600x600bb.")
+          : null;
+
+        return {
+          id: `itunes_up_${region}_${e.id?.attributes?.["im:id"] ?? idx}`,
+          title,
+          genre: e.category?.attributes?.label ?? "Film",
+          releaseTs: Number.isNaN(ts) ? 0 : ts,
+          releaseDateLabel: isoDate
+            ? formatDateLabelTr(isoDate)
+            : (e["im:releaseDate"]?.attributes?.label ?? ""),
+          summary: (e.summary?.label ?? "").slice(0, 220),
+          poster: safeHttpsUrl(hiResPoster),
+          region,
+        };
+      })
+      .filter((x): x is NonNullable<typeof x> => Boolean(x))
+      // En yeni / ön siparişteki (gelecek tarihli) filmleri en üste al
+      .sort((a, b) => b.releaseTs - a.releaseTs)
+      .slice(0, 10);
+
+    return Promise.all(
+      parsed.map(async (m) => {
+        const [previewVideoUrl, imdbPublic, omdb] = await Promise.all([
+          lookupItunesPreview(m.title, m.region),
+          lookupImdbIdPublic(m.title),
+          fetchOmdbEnrichment({ title: m.title, kind: "movie" }),
+        ]);
+        const finalImdbId = omdb?.imdbId ?? imdbPublic.imdbId;
+        return {
+          id: m.id,
+          kind: "movie" as const,
+          title: m.title,
+          genre: m.genre,
+          releaseDateLabel: m.releaseDateLabel,
+          summary: m.summary,
+          poster: m.poster,
+          imdbRating: omdb?.imdbRating ?? null,
+          imdbId: finalImdbId,
+          tmdbRating: null,
+          awards: omdb?.awards ?? null,
+          youtubeTrailerKey: null,
+          previewVideoUrl,
+          trailerSearchUrl: buildYoutubeTrailerSearch(m.title, "movie"),
+          imdbUrl: buildImdbSearchUrl(m.title, finalImdbId),
+        } satisfies MediaCardItem;
+      })
+    );
+  } catch {
+    return [];
+  }
+}
+
+interface TvMazeUpcomingEpisode extends TvMazeEpisode {
+  _embedded?: {
+    show?: {
+      id?: number;
+      name?: string;
+      genres?: string[];
+      summary?: string | null;
+      rating?: { average?: number | null };
+      externals?: { imdb?: string | null };
+      image?: { medium?: string; original?: string } | null;
+      webChannel?: { name?: string } | null;
+      network?: { name?: string } | null;
+    };
+  };
+}
+
+async function fetchUpcomingTvMazePremieres(): Promise<MediaCardItem[]> {
+  try {
+    const popularPlatforms = [
+      "netflix",
+      "amazon",
+      "prime",
+      "apple tv",
+      "disney",
+      "hbo",
+      "max",
+      "hulu",
+      "paramount",
+      "peacock",
+      "fx",
+      "showtime",
+      "starz",
+      "gain",
+      "blutv",
+      "tabii",
+      "exxen",
+    ];
+
+    // Önümüzdeki 10 günün dijital platform prömiyerlerini paralel çek
+    const dates: string[] = [];
+    const now = new Date();
+    for (let offset = 1; offset <= 10; offset++) {
+      const d = new Date(now.getTime() + offset * 86400_000);
+      const iso = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Europe/Istanbul",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      }).format(d);
+      dates.push(iso);
+    }
+
+    const responses = await Promise.all(
+      dates.map((iso) =>
+        fetch(`https://api.tvmaze.com/schedule/web?date=${iso}`, {
+          next: { revalidate: 3600 },
+          signal: AbortSignal.timeout(4500),
+        })
+          .then((r) => (r.ok ? (r.json() as Promise<TvMazeUpcomingEpisode[]>) : []))
+          .catch(() => [] as TvMazeUpcomingEpisode[])
+      )
+    );
+
+    const seen = new Set<string>();
+    const items: Array<{ item: MediaCardItem; priority: number; airdate: string }> =
+      [];
+
+    for (const dayList of responses) {
+      for (const ep of dayList) {
+        const show = ep._embedded?.show;
+        if (!show?.name || !show.image?.medium) continue;
+        const norm = show.name.toLowerCase();
+        if (seen.has(norm)) continue;
+
+        const network =
+          show.webChannel?.name ?? show.network?.name ?? "Dijital Platform";
+        const isMajor = popularPlatforms.some((p) =>
+          network.toLowerCase().includes(p)
+        );
+        const isPremiere = ep.number === 1;
+        const rating = show.rating?.average ?? null;
+
+        // Büyük platformlardaki yeni sezon / yeni dizi prömiyerlerini öne çıkar
+        if (!isMajor && !isPremiere) continue;
+        if (!isMajor && (rating ?? 0) < 7.0) continue;
+
+        seen.add(norm);
+        const imdbId = show.externals?.imdb ?? null;
+        const cleanSummary = (show.summary ?? "")
+          .replace(/<[^>]+>/g, "")
+          .trim()
+          .slice(0, 210);
+        const seasonTag =
+          ep.season && ep.number === 1
+            ? `${ep.season}. Sezon Prömiyeri`
+            : ep.season && ep.number
+              ? `S${ep.season} B${ep.number}`
+              : "Yeni Bölüm";
+
+        items.push({
+          priority: (isPremiere ? 20 : 0) + (isMajor ? 10 : 0) + (rating ?? 0),
+          airdate: ep.airdate ?? "",
+          item: {
+            id: `tvmaze_up_${show.id ?? ep.id}`,
+            kind: "series",
+            title: show.name,
+            genre:
+              (show.genres ?? []).slice(0, 2).join(" · ") || seasonTag,
+            releaseDateLabel: ep.airdate
+              ? `${formatDateLabelTr(ep.airdate)} · ${seasonTag}`
+              : seasonTag,
+            summary: cleanSummary || `${network} üzerinde yakında yayınlanacak.`,
+            poster: safeHttpsUrl(show.image.medium),
+            imdbRating: rating ? rating.toFixed(1) : null,
+            imdbId,
+            tmdbRating: rating,
+            awards: null,
+            youtubeTrailerKey: null,
+            previewVideoUrl: null,
+            trailerSearchUrl: buildYoutubeTrailerSearch(show.name, "series"),
+            imdbUrl: buildImdbSearchUrl(show.name, imdbId),
+            network,
+          },
+        });
+      }
+    }
+
+    return items
+      .sort((a, b) => b.priority - a.priority || a.airdate.localeCompare(b.airdate))
+      .slice(0, 8)
+      .map((x) => x.item);
+  } catch {
+    return [];
   }
 }
 
@@ -780,6 +1059,7 @@ async function fetchTvMazeShowsWithImdb(): Promise<MediaCardItem[]> {
   try {
     const res = await fetch("https://api.tvmaze.com/shows?page=1", {
       next: { revalidate: 21600 },
+      signal: AbortSignal.timeout(5000),
     });
     if (!res.ok) return [];
     const shows = (await res.json()) as Array<{
@@ -844,6 +1124,13 @@ export async function fetchMediaHub(): Promise<MediaHubBundle> {
   const tmdbConfigured = Boolean(process.env.TMDB_API_KEY?.trim());
   const omdbConfigured = Boolean(process.env.OMDB_API_KEY?.trim());
 
+  const todayIso = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/Istanbul",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+
   const [movies, seriesEpisodes] = await Promise.all([
     fetchDigitalMoviesTr(),
     fetchNewStreamingSeries(),
@@ -855,49 +1142,67 @@ export async function fetchMediaHub(): Promise<MediaHubBundle> {
   let awardedPicks: MediaCardItem[] = [];
 
   if (tmdbConfigured) {
-    const [up, now, tv, top] = await Promise.all([
-      fetchTmdbList("/movie/upcoming?region=TR", "movie", 12),
+    const [upMovies, upSeries, now, tv, top] = await Promise.all([
+      fetchTmdbList(
+        `/discover/movie?region=TR&primary_release_date.gte=${todayIso}&sort_by=popularity.desc`,
+        "movie",
+        10
+      ),
+      fetchTmdbList(
+        `/discover/tv?first_air_date.gte=${todayIso}&sort_by=popularity.desc`,
+        "series",
+        6
+      ),
       fetchTmdbList("/movie/now_playing?region=TR", "movie", 12),
       fetchTmdbList("/tv/on_the_air", "series", 12),
       fetchTmdbList("/movie/top_rated", "movie", 12),
     ]);
-    upcomingMovies = up;
+    upcomingMovies = [...upMovies, ...upSeries];
     nowPlayingMovies = now;
     series = tv;
     awardedPicks = top;
   } else {
-    // Sıfır-anahtar canlı fallback: iTunes gerçek fragman önizlemeleri + TVMaze IMDb/puanlar + OMDb varsa ödüller
-    const [enrichedMovies, tvShows] = await Promise.all([
-      Promise.all(
-        movies.slice(0, 12).map(async (m) => {
-          const [previewVideoUrl, omdb] = await Promise.all([
-            lookupItunesPreview(m.title),
-            fetchOmdbEnrichment({ title: m.title, kind: "movie" }),
-          ]);
-          return {
-            id: `itunes_${m.id}`,
-            kind: "movie" as const,
-            title: m.title,
-            genre: m.genre,
-            releaseDateLabel: m.releaseDateLabel,
-            summary: m.summary,
-            poster: m.poster,
-            imdbRating: omdb?.imdbRating ?? null,
-            imdbId: omdb?.imdbId ?? null,
-            tmdbRating: null,
-            awards: omdb?.awards ?? null,
-            youtubeTrailerKey: null,
-            previewVideoUrl,
-            trailerSearchUrl: buildYoutubeTrailerSearch(m.title, "movie"),
-            imdbUrl: buildImdbSearchUrl(m.title, omdb?.imdbId ?? null),
-          } satisfies MediaCardItem;
-        })
-      ),
-      fetchTvMazeShowsWithImdb(),
-    ]);
+    // Sıfır-anahtar zengin kaynak:
+    // - Yakında Çıkacaklar: Önümüzdeki 10 günün TVMaze dijital prömiyerleri + Apple TR/US en yeni & ön sipariş filmleri (fragmanlı + IMDb bağlantılı)
+    // - Vizyonda & Yeni: iTunes Türkiye popüler filmleri (fragmanlı + IMDb bağlantılı)
+    // - Diziler: TVMaze yüksek puanlı diziler
+    const [upcomingItunes, upcomingTv, enrichedMovies, tvShows] =
+      await Promise.all([
+        fetchUpcomingItunesMovies(),
+        fetchUpcomingTvMazePremieres(),
+        Promise.all(
+          movies.slice(0, 12).map(async (m) => {
+            const [previewVideoUrl, imdbPublic, omdb] = await Promise.all([
+              lookupItunesPreview(m.title, "tr"),
+              lookupImdbIdPublic(m.title),
+              fetchOmdbEnrichment({ title: m.title, kind: "movie" }),
+            ]);
+            const finalImdbId = omdb?.imdbId ?? imdbPublic.imdbId;
+            return {
+              id: `itunes_${m.id}`,
+              kind: "movie" as const,
+              title: m.title,
+              genre: m.genre,
+              releaseDateLabel: m.releaseDateLabel,
+              summary: m.summary,
+              poster: m.poster,
+              imdbRating: omdb?.imdbRating ?? null,
+              imdbId: finalImdbId,
+              tmdbRating: null,
+              awards: omdb?.awards ?? null,
+              youtubeTrailerKey: null,
+              previewVideoUrl,
+              trailerSearchUrl: buildYoutubeTrailerSearch(m.title, "movie"),
+              imdbUrl: buildImdbSearchUrl(m.title, finalImdbId),
+            } satisfies MediaCardItem;
+          })
+        ),
+        fetchTvMazeShowsWithImdb(),
+      ]);
 
+    // Önümüzdeki prömiyer diziler + en yeni/ön sipariş filmler birlikte
+    upcomingMovies = [...upcomingTv, ...upcomingItunes];
     nowPlayingMovies = enrichedMovies;
-    upcomingMovies = enrichedMovies.slice(0, 6);
     series = tvShows;
     awardedPicks = [...enrichedMovies, ...tvShows]
       .filter((x) => Boolean(x.awards) || Number(x.imdbRating ?? 0) >= 8.0)
