@@ -91,6 +91,7 @@ export interface MediaHubBundle {
   tmdbConfigured: boolean;
   omdbConfigured: boolean;
   upcomingMovies: MediaCardItem[];
+  upcomingSeries: MediaCardItem[];
   nowPlayingMovies: MediaCardItem[];
   series: MediaCardItem[];
   awardedPicks: MediaCardItem[];
@@ -819,14 +820,17 @@ interface ItunesRssEntryFull extends ItunesEntry {
   };
 }
 
-async function fetchUpcomingItunesMovies(): Promise<MediaCardItem[]> {
+async function fetchItunesRecentAndUpcomingMovies(): Promise<{
+  upcoming: MediaCardItem[];
+  nowPlaying: MediaCardItem[];
+}> {
   try {
     const [trRes, usRes] = await Promise.all([
-      fetch("https://itunes.apple.com/tr/rss/topmovies/limit=30/json", {
+      fetch("https://itunes.apple.com/tr/rss/topmovies/limit=50/json", {
         next: { revalidate: 3600 },
         signal: AbortSignal.timeout(5000),
       }).catch(() => null),
-      fetch("https://itunes.apple.com/us/rss/topmovies/limit=40/json", {
+      fetch("https://itunes.apple.com/us/rss/topmovies/limit=50/json", {
         next: { revalidate: 3600 },
         signal: AbortSignal.timeout(5000),
       }).catch(() => null),
@@ -852,6 +856,10 @@ async function fetchUpcomingItunesMovies(): Promise<MediaCardItem[]> {
       }
     }
 
+    const nowMs = Date.now();
+    const oneYearAgoMs = nowMs - 365 * 86400_000;
+    const sixtyDaysAgoMs = nowMs - 60 * 86400_000;
+
     const seen = new Set<string>();
     const parsed = entries
       .map(({ entry: e, region }, idx) => {
@@ -863,6 +871,10 @@ async function fetchUpcomingItunesMovies(): Promise<MediaCardItem[]> {
 
         const isoDate = e["im:releaseDate"]?.label ?? "";
         const ts = isoDate ? Date.parse(isoDate) : 0;
+        if (!ts || Number.isNaN(ts)) return null;
+        // 1 yıldan eski filmleri (örn. 2024 ve öncesi) ele
+        if (ts < oneYearAgoMs) return null;
+
         const imgs = e["im:image"] ?? [];
         const largestImg = imgs[imgs.length - 1]?.label ?? null;
         const hiResPoster = largestImg
@@ -870,52 +882,67 @@ async function fetchUpcomingItunesMovies(): Promise<MediaCardItem[]> {
           : null;
 
         return {
-          id: `itunes_up_${region}_${e.id?.attributes?.["im:id"] ?? idx}`,
+          id: `itunes_${region}_${e.id?.attributes?.["im:id"] ?? idx}`,
           title,
           genre: e.category?.attributes?.label ?? "Film",
-          releaseTs: Number.isNaN(ts) ? 0 : ts,
-          releaseDateLabel: isoDate
-            ? formatDateLabelTr(isoDate)
-            : (e["im:releaseDate"]?.attributes?.label ?? ""),
+          releaseTs: ts,
+          releaseDateLabel: formatDateLabelTr(isoDate),
           summary: (e.summary?.label ?? "").slice(0, 220),
           poster: safeHttpsUrl(hiResPoster),
           region,
         };
       })
       .filter((x): x is NonNullable<typeof x> => Boolean(x))
-      // En yeni / ön siparişteki (gelecek tarihli) filmleri en üste al
-      .sort((a, b) => b.releaseTs - a.releaseTs)
-      .slice(0, 10);
+      .sort((a, b) => b.releaseTs - a.releaseTs);
 
-    return Promise.all(
-      parsed.map(async (m) => {
-        const [previewVideoUrl, imdbPublic, omdb] = await Promise.all([
-          lookupItunesPreview(m.title, m.region),
-          lookupImdbIdPublic(m.title),
-          fetchOmdbEnrichment({ title: m.title, kind: "movie" }),
-        ]);
-        const finalImdbId = omdb?.imdbId ?? imdbPublic.imdbId;
-        return {
-          id: m.id,
-          kind: "movie" as const,
-          title: m.title,
-          genre: m.genre,
-          releaseDateLabel: m.releaseDateLabel,
-          summary: m.summary,
-          poster: m.poster,
-          imdbRating: omdb?.imdbRating ?? null,
-          imdbId: finalImdbId,
-          tmdbRating: null,
-          awards: omdb?.awards ?? null,
-          youtubeTrailerKey: null,
-          previewVideoUrl,
-          trailerSearchUrl: buildYoutubeTrailerSearch(m.title, "movie"),
-          imdbUrl: buildImdbSearchUrl(m.title, finalImdbId),
-        } satisfies MediaCardItem;
-      })
-    );
+    // Gelecek tarihli (ön sipariş) veya son 60 günde çıkmış en yeni filmler -> Yakında / En Yeni
+    const upcomingRaw = parsed
+      .filter((m) => m.releaseTs >= sixtyDaysAgoMs)
+      .slice(0, 10);
+    const upcomingIds = new Set(upcomingRaw.map((m) => m.id));
+
+    // Son 1 yıl içindeki güncel vizyon / dijital filmler (eski 2024 filmleri hariç)
+    const nowPlayingRaw = parsed
+      .filter((m) => m.releaseTs <= nowMs && !upcomingIds.has(m.id))
+      .slice(0, 12);
+
+    const enrichList = async (list: typeof parsed): Promise<MediaCardItem[]> =>
+      Promise.all(
+        list.map(async (m) => {
+          const [previewVideoUrl, imdbPublic, omdb] = await Promise.all([
+            lookupItunesPreview(m.title, m.region),
+            lookupImdbIdPublic(m.title),
+            fetchOmdbEnrichment({ title: m.title, kind: "movie" }),
+          ]);
+          const finalImdbId = omdb?.imdbId ?? imdbPublic.imdbId;
+          return {
+            id: m.id,
+            kind: "movie" as const,
+            title: m.title,
+            genre: m.genre,
+            releaseDateLabel: m.releaseDateLabel,
+            summary: m.summary,
+            poster: m.poster,
+            imdbRating: omdb?.imdbRating ?? null,
+            imdbId: finalImdbId,
+            tmdbRating: null,
+            awards: omdb?.awards ?? null,
+            youtubeTrailerKey: null,
+            previewVideoUrl,
+            trailerSearchUrl: buildYoutubeTrailerSearch(m.title, "movie"),
+            imdbUrl: buildImdbSearchUrl(m.title, finalImdbId),
+          } satisfies MediaCardItem;
+        })
+      );
+
+    const [upcoming, nowPlaying] = await Promise.all([
+      enrichList(upcomingRaw),
+      enrichList(nowPlayingRaw.length > 0 ? nowPlayingRaw : parsed.slice(0, 12)),
+    ]);
+
+    return { upcoming, nowPlaying };
   } catch {
-    return [];
+    return { upcoming: [], nowPlaying: [] };
   }
 }
 
@@ -1131,12 +1158,20 @@ export async function fetchMediaHub(): Promise<MediaHubBundle> {
     day: "2-digit",
   }).format(new Date());
 
+  const fourMonthsAgoIso = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/Istanbul",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date(Date.now() - 120 * 86400_000));
+
   const [movies, seriesEpisodes] = await Promise.all([
     fetchDigitalMoviesTr(),
     fetchNewStreamingSeries(),
   ]);
 
   let upcomingMovies: MediaCardItem[] = [];
+  let upcomingSeries: MediaCardItem[] = [];
   let nowPlayingMovies: MediaCardItem[] = [];
   let series: MediaCardItem[] = [];
   let awardedPicks: MediaCardItem[] = [];
@@ -1146,65 +1181,39 @@ export async function fetchMediaHub(): Promise<MediaHubBundle> {
       fetchTmdbList(
         `/discover/movie?region=TR&primary_release_date.gte=${todayIso}&sort_by=popularity.desc`,
         "movie",
-        10
+        12
       ),
       fetchTmdbList(
         `/discover/tv?first_air_date.gte=${todayIso}&sort_by=popularity.desc`,
         "series",
-        6
+        12
       ),
-      fetchTmdbList("/movie/now_playing?region=TR", "movie", 12),
+      fetchTmdbList(
+        `/discover/movie?region=TR&primary_release_date.gte=${fourMonthsAgoIso}&primary_release_date.lte=${todayIso}&sort_by=popularity.desc`,
+        "movie",
+        12
+      ),
       fetchTmdbList("/tv/on_the_air", "series", 12),
       fetchTmdbList("/movie/top_rated", "movie", 12),
     ]);
-    upcomingMovies = [...upMovies, ...upSeries];
+    upcomingMovies = upMovies;
+    upcomingSeries = upSeries;
     nowPlayingMovies = now;
     series = tv;
     awardedPicks = top;
   } else {
-    // Sıfır-anahtar zengin kaynak:
-    // - Yakında Çıkacaklar: Önümüzdeki 10 günün TVMaze dijital prömiyerleri + Apple TR/US en yeni & ön sipariş filmleri (fragmanlı + IMDb bağlantılı)
-    // - Vizyonda & Yeni: iTunes Türkiye popüler filmleri (fragmanlı + IMDb bağlantılı)
-    // - Diziler: TVMaze yüksek puanlı diziler
-    const [upcomingItunes, upcomingTv, enrichedMovies, tvShows] =
-      await Promise.all([
-        fetchUpcomingItunesMovies(),
-        fetchUpcomingTvMazePremieres(),
-        Promise.all(
-          movies.slice(0, 12).map(async (m) => {
-            const [previewVideoUrl, imdbPublic, omdb] = await Promise.all([
-              lookupItunesPreview(m.title, "tr"),
-              lookupImdbIdPublic(m.title),
-              fetchOmdbEnrichment({ title: m.title, kind: "movie" }),
-            ]);
-            const finalImdbId = omdb?.imdbId ?? imdbPublic.imdbId;
-            return {
-              id: `itunes_${m.id}`,
-              kind: "movie" as const,
-              title: m.title,
-              genre: m.genre,
-              releaseDateLabel: m.releaseDateLabel,
-              summary: m.summary,
-              poster: m.poster,
-              imdbRating: omdb?.imdbRating ?? null,
-              imdbId: finalImdbId,
-              tmdbRating: null,
-              awards: omdb?.awards ?? null,
-              youtubeTrailerKey: null,
-              previewVideoUrl,
-              trailerSearchUrl: buildYoutubeTrailerSearch(m.title, "movie"),
-              imdbUrl: buildImdbSearchUrl(m.title, finalImdbId),
-            } satisfies MediaCardItem;
-          })
-        ),
-        fetchTvMazeShowsWithImdb(),
-      ]);
+    // Sıfır-anahtar zengin kaynak (filmler ve diziler tamamen ayrı, 2024 ve eski filmler filtrelenmiş)
+    const [itunesBundle, upcomingTv, tvShows] = await Promise.all([
+      fetchItunesRecentAndUpcomingMovies(),
+      fetchUpcomingTvMazePremieres(),
+      fetchTvMazeShowsWithImdb(),
+    ]);
 
-    // Önümüzdeki prömiyer diziler + en yeni/ön sipariş filmler birlikte
-    upcomingMovies = [...upcomingTv, ...upcomingItunes];
-    nowPlayingMovies = enrichedMovies;
+    upcomingMovies = itunesBundle.upcoming;
+    upcomingSeries = upcomingTv;
+    nowPlayingMovies = itunesBundle.nowPlaying;
     series = tvShows;
-    awardedPicks = [...enrichedMovies, ...tvShows]
+    awardedPicks = [...itunesBundle.nowPlaying, ...itunesBundle.upcoming, ...tvShows]
       .filter((x) => Boolean(x.awards) || Number(x.imdbRating ?? 0) >= 8.0)
       .sort(
         (a, b) => Number(b.imdbRating ?? 0) - Number(a.imdbRating ?? 0)
@@ -1216,6 +1225,7 @@ export async function fetchMediaHub(): Promise<MediaHubBundle> {
     tmdbConfigured,
     omdbConfigured,
     upcomingMovies,
+    upcomingSeries,
     nowPlayingMovies,
     series,
     awardedPicks,
