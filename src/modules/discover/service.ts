@@ -66,8 +66,34 @@ export interface NewEpisodeItem {
   link: string;
 }
 
+export interface MediaCardItem {
+  id: string;
+  kind: "movie" | "series";
+  title: string;
+  originalTitle?: string;
+  genre: string;
+  releaseDateLabel: string;
+  summary: string;
+  poster: string | null;
+  imdbRating: string | null;
+  imdbId: string | null;
+  tmdbRating: number | null;
+  awards: string | null;
+  youtubeTrailerKey: string | null;
+  previewVideoUrl: string | null;
+  trailerSearchUrl: string;
+  imdbUrl: string;
+  network?: string | null;
+}
+
 export interface MediaHubBundle {
   fetchedAt: string;
+  tmdbConfigured: boolean;
+  omdbConfigured: boolean;
+  upcomingMovies: MediaCardItem[];
+  nowPlayingMovies: MediaCardItem[];
+  series: MediaCardItem[];
+  awardedPicks: MediaCardItem[];
   movies: DigitalMovieItem[];
   seriesEpisodes: NewEpisodeItem[];
 }
@@ -509,14 +535,385 @@ async function fetchNewStreamingSeries(): Promise<NewEpisodeItem[]> {
   }
 }
 
+function buildYoutubeTrailerSearch(title: string, kind: "movie" | "series") {
+  const q = `${title} ${kind === "series" ? "dizi" : "film"} resmi fragman official trailer`;
+  return `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}`;
+}
+
+function buildImdbSearchUrl(title: string, imdbId?: string | null) {
+  if (imdbId && /^tt\d+$/.test(imdbId)) {
+    return `https://www.imdb.com/title/${imdbId}/`;
+  }
+  return `https://www.imdb.com/find/?q=${encodeURIComponent(title)}`;
+}
+
+function translateAwardsTr(raw?: string | null): string | null {
+  if (!raw || raw === "N/A") return null;
+  return raw
+    .replace(/Won (\d+) Oscars?/gi, "$1 Oscar kazandı")
+    .replace(/Nominated for (\d+) Oscars?/gi, "$1 Oscar adaylığı")
+    .replace(/Won (\d+) Primetime Emmys?/gi, "$1 Emmy kazandı")
+    .replace(/Nominated for (\d+) Primetime Emmys?/gi, "$1 Emmy adaylığı")
+    .replace(/Won (\d+) Golden Globes?/gi, "$1 Altın Küre kazandı")
+    .replace(/(\d+) wins? & (\d+) nominations? total/gi, "$1 ödül · $2 adaylık")
+    .replace(/(\d+) wins? & (\d+) nominations?/gi, "$1 ödül · $2 adaylık")
+    .replace(/(\d+) wins?/gi, "$1 ödül")
+    .replace(/(\d+) nominations?/gi, "$1 adaylık");
+}
+
+function formatDateLabelTr(iso?: string | null): string {
+  if (!iso) return "";
+  const dt = new Date(iso);
+  if (Number.isNaN(dt.getTime())) return iso;
+  return new Intl.DateTimeFormat("tr-TR", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  }).format(dt);
+}
+
+const TMDB_GENRE_TR: Record<number, string> = {
+  28: "Aksiyon",
+  12: "Macera",
+  16: "Animasyon",
+  35: "Komedi",
+  80: "Suç",
+  99: "Belgesel",
+  18: "Dram",
+  10751: "Aile",
+  14: "Fantastik",
+  36: "Tarih",
+  27: "Korku",
+  10402: "Müzik",
+  9648: "Gizem",
+  10749: "Romantik",
+  878: "Bilim Kurgu",
+  53: "Gerilim",
+  10752: "Savaş",
+  37: "Western",
+  10759: "Aksiyon & Macera",
+  10765: "Bilim Kurgu & Fantastik",
+};
+
+interface OmdbResponse {
+  Response?: string;
+  imdbRating?: string;
+  imdbID?: string;
+  Awards?: string;
+}
+
+async function fetchOmdbEnrichment(params: {
+  imdbId?: string | null;
+  title: string;
+  kind: "movie" | "series";
+}): Promise<{
+  imdbRating: string | null;
+  imdbId: string | null;
+  awards: string | null;
+} | null> {
+  const apiKey = process.env.OMDB_API_KEY?.trim();
+  if (!apiKey) return null;
+  try {
+    const query = params.imdbId
+      ? `i=${encodeURIComponent(params.imdbId)}`
+      : `t=${encodeURIComponent(params.title)}&type=${params.kind}`;
+    const res = await fetch(`https://www.omdbapi.com/?apikey=${apiKey}&${query}`, {
+      next: { revalidate: 86400 },
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as OmdbResponse;
+    if (data.Response !== "True") return null;
+    return {
+      imdbRating:
+        data.imdbRating && data.imdbRating !== "N/A" ? data.imdbRating : null,
+      imdbId: data.imdbID && data.imdbID !== "N/A" ? data.imdbID : null,
+      awards: translateAwardsTr(data.Awards),
+    };
+  } catch {
+    return null;
+  }
+}
+
+interface TmdbResultItem {
+  id: number;
+  title?: string;
+  original_title?: string;
+  name?: string;
+  original_name?: string;
+  overview?: string;
+  poster_path?: string | null;
+  release_date?: string;
+  first_air_date?: string;
+  vote_average?: number;
+  genre_ids?: number[];
+}
+
+async function fetchTmdbList(
+  path: string,
+  kind: "movie" | "series",
+  limit = 10
+): Promise<MediaCardItem[]> {
+  const tmdbKey = process.env.TMDB_API_KEY?.trim();
+  if (!tmdbKey) return [];
+
+  try {
+    const sep = path.includes("?") ? "&" : "?";
+    const res = await fetch(
+      `https://api.themoviedb.org/3${path}${sep}api_key=${tmdbKey}&language=tr-TR`,
+      { next: { revalidate: 3600 } }
+    );
+    if (!res.ok) return [];
+    const data = (await res.json()) as { results?: TmdbResultItem[] };
+    const slice = (data.results ?? []).slice(0, limit);
+
+    const enriched = await Promise.all(
+      slice.map(async (item) => {
+        const title = item.title || item.name || "";
+        const originalTitle = item.original_title || item.original_name || title;
+        const rawDate = item.release_date || item.first_air_date || "";
+        const genres = (item.genre_ids ?? [])
+          .slice(0, 2)
+          .map((g) => TMDB_GENRE_TR[g])
+          .filter(Boolean)
+          .join(" · ");
+
+        // Fragman + IMDb ID tek detay isteğinde
+        let youtubeTrailerKey: string | null = null;
+        let imdbId: string | null = null;
+        try {
+          const detailRes = await fetch(
+            `https://api.themoviedb.org/3/${kind === "movie" ? "movie" : "tv"}/${item.id}?api_key=${tmdbKey}&append_to_response=videos,external_ids`,
+            { next: { revalidate: 21600 } }
+          );
+          if (detailRes.ok) {
+            const detail = (await detailRes.json()) as {
+              imdb_id?: string | null;
+              external_ids?: { imdb_id?: string | null };
+              videos?: {
+                results?: Array<{
+                  site?: string;
+                  type?: string;
+                  key?: string;
+                }>;
+              };
+            };
+            imdbId = detail.imdb_id ?? detail.external_ids?.imdb_id ?? null;
+            const vids = detail.videos?.results ?? [];
+            const yt =
+              vids.find(
+                (v) => v.site === "YouTube" && v.type === "Trailer" && v.key
+              ) ??
+              vids.find((v) => v.site === "YouTube" && v.key);
+            youtubeTrailerKey = yt?.key ?? null;
+          }
+        } catch {
+          // ignore
+        }
+
+        const omdb = await fetchOmdbEnrichment({
+          imdbId,
+          title: originalTitle,
+          kind,
+        });
+        const finalImdbId = omdb?.imdbId ?? imdbId;
+
+        return {
+          id: `tmdb_${kind}_${item.id}`,
+          kind,
+          title,
+          originalTitle,
+          genre: genres || (kind === "movie" ? "Film" : "Dizi"),
+          releaseDateLabel: formatDateLabelTr(rawDate),
+          summary: (item.overview || "").slice(0, 220),
+          poster: item.poster_path
+            ? `https://image.tmdb.org/t/p/w500${item.poster_path}`
+            : null,
+          imdbRating: omdb?.imdbRating ?? null,
+          imdbId: finalImdbId,
+          tmdbRating:
+            item.vote_average && item.vote_average > 0
+              ? Math.round(item.vote_average * 10) / 10
+              : null,
+          awards: omdb?.awards ?? null,
+          youtubeTrailerKey,
+          previewVideoUrl: null,
+          trailerSearchUrl: buildYoutubeTrailerSearch(title, kind),
+          imdbUrl: buildImdbSearchUrl(originalTitle || title, finalImdbId),
+        } satisfies MediaCardItem;
+      })
+    );
+
+    return enriched;
+  } catch {
+    return [];
+  }
+}
+
+interface ItunesSearchResult {
+  trackId?: number;
+  trackName?: string;
+  primaryGenreName?: string;
+  releaseDate?: string;
+  longDescription?: string;
+  shortDescription?: string;
+  artworkUrl100?: string;
+  previewUrl?: string;
+}
+
+async function lookupItunesPreview(
+  title: string
+): Promise<string | null> {
+  try {
+    const res = await fetch(
+      `https://itunes.apple.com/search?term=${encodeURIComponent(title)}&media=movie&country=tr&limit=1`,
+      { next: { revalidate: 86400 } }
+    );
+    if (!res.ok) return null;
+    const data = (await res.json()) as { results?: ItunesSearchResult[] };
+    return safeHttpsUrl(data.results?.[0]?.previewUrl ?? null);
+  } catch {
+    return null;
+  }
+}
+
+async function fetchTvMazeShowsWithImdb(): Promise<MediaCardItem[]> {
+  try {
+    const res = await fetch("https://api.tvmaze.com/shows?page=1", {
+      next: { revalidate: 21600 },
+    });
+    if (!res.ok) return [];
+    const shows = (await res.json()) as Array<{
+      id: number;
+      name: string;
+      genres?: string[];
+      premiered?: string | null;
+      status?: string;
+      rating?: { average?: number | null };
+      externals?: { imdb?: string | null };
+      image?: { medium?: string; original?: string } | null;
+      summary?: string | null;
+      network?: { name?: string } | null;
+      webChannel?: { name?: string } | null;
+    }>;
+
+    const picked = shows
+      .filter((s) => s.image?.medium && (s.rating?.average ?? 0) >= 7.5)
+      .sort((a, b) => (b.rating?.average ?? 0) - (a.rating?.average ?? 0))
+      .slice(0, 12);
+
+    return Promise.all(
+      picked.map(async (s) => {
+        const imdbId = s.externals?.imdb ?? null;
+        const omdb = await fetchOmdbEnrichment({
+          imdbId,
+          title: s.name,
+          kind: "series",
+        });
+        const cleanSummary = (s.summary ?? "")
+          .replace(/<[^>]+>/g, "")
+          .trim()
+          .slice(0, 210);
+        return {
+          id: `tvmaze_show_${s.id}`,
+          kind: "series",
+          title: s.name,
+          genre: (s.genres ?? []).slice(0, 2).join(" · ") || "Dizi",
+          releaseDateLabel: formatDateLabelTr(s.premiered),
+          summary: cleanSummary,
+          poster: safeHttpsUrl(s.image?.medium ?? null),
+          imdbRating:
+            omdb?.imdbRating ??
+            (s.rating?.average ? s.rating.average.toFixed(1) : null),
+          imdbId: omdb?.imdbId ?? imdbId,
+          tmdbRating: s.rating?.average ?? null,
+          awards: omdb?.awards ?? null,
+          youtubeTrailerKey: null,
+          previewVideoUrl: null,
+          trailerSearchUrl: buildYoutubeTrailerSearch(s.name, "series"),
+          imdbUrl: buildImdbSearchUrl(s.name, omdb?.imdbId ?? imdbId),
+          network: s.webChannel?.name ?? s.network?.name ?? "Dijital Platform",
+        } satisfies MediaCardItem;
+      })
+    );
+  } catch {
+    return [];
+  }
+}
+
 export async function fetchMediaHub(): Promise<MediaHubBundle> {
+  const tmdbConfigured = Boolean(process.env.TMDB_API_KEY?.trim());
+  const omdbConfigured = Boolean(process.env.OMDB_API_KEY?.trim());
+
   const [movies, seriesEpisodes] = await Promise.all([
     fetchDigitalMoviesTr(),
     fetchNewStreamingSeries(),
   ]);
 
+  let upcomingMovies: MediaCardItem[] = [];
+  let nowPlayingMovies: MediaCardItem[] = [];
+  let series: MediaCardItem[] = [];
+  let awardedPicks: MediaCardItem[] = [];
+
+  if (tmdbConfigured) {
+    const [up, now, tv, top] = await Promise.all([
+      fetchTmdbList("/movie/upcoming?region=TR", "movie", 12),
+      fetchTmdbList("/movie/now_playing?region=TR", "movie", 12),
+      fetchTmdbList("/tv/on_the_air", "series", 12),
+      fetchTmdbList("/movie/top_rated", "movie", 12),
+    ]);
+    upcomingMovies = up;
+    nowPlayingMovies = now;
+    series = tv;
+    awardedPicks = top;
+  } else {
+    // Sıfır-anahtar canlı fallback: iTunes gerçek fragman önizlemeleri + TVMaze IMDb/puanlar + OMDb varsa ödüller
+    const [enrichedMovies, tvShows] = await Promise.all([
+      Promise.all(
+        movies.slice(0, 12).map(async (m) => {
+          const [previewVideoUrl, omdb] = await Promise.all([
+            lookupItunesPreview(m.title),
+            fetchOmdbEnrichment({ title: m.title, kind: "movie" }),
+          ]);
+          return {
+            id: `itunes_${m.id}`,
+            kind: "movie" as const,
+            title: m.title,
+            genre: m.genre,
+            releaseDateLabel: m.releaseDateLabel,
+            summary: m.summary,
+            poster: m.poster,
+            imdbRating: omdb?.imdbRating ?? null,
+            imdbId: omdb?.imdbId ?? null,
+            tmdbRating: null,
+            awards: omdb?.awards ?? null,
+            youtubeTrailerKey: null,
+            previewVideoUrl,
+            trailerSearchUrl: buildYoutubeTrailerSearch(m.title, "movie"),
+            imdbUrl: buildImdbSearchUrl(m.title, omdb?.imdbId ?? null),
+          } satisfies MediaCardItem;
+        })
+      ),
+      fetchTvMazeShowsWithImdb(),
+    ]);
+
+    nowPlayingMovies = enrichedMovies;
+    upcomingMovies = enrichedMovies.slice(0, 6);
+    series = tvShows;
+    awardedPicks = [...enrichedMovies, ...tvShows]
+      .filter((x) => Boolean(x.awards) || Number(x.imdbRating ?? 0) >= 8.0)
+      .sort(
+        (a, b) => Number(b.imdbRating ?? 0) - Number(a.imdbRating ?? 0)
+      );
+  }
+
   return {
     fetchedAt: new Date().toISOString(),
+    tmdbConfigured,
+    omdbConfigured,
+    upcomingMovies,
+    nowPlayingMovies,
+    series,
+    awardedPicks,
     movies,
     seriesEpisodes,
   };
