@@ -250,6 +250,10 @@ export interface StaffMonthlySummary {
   workHours: number;
   totalHoursWithLeave: number;
   overtimeHours: number;
+  dayDates: string[];
+  nightDates: string[];
+  mesaiDates: string[];
+  leaveDates: string[];
 }
 
 export function calculateStaffSummaries(
@@ -265,6 +269,10 @@ export function calculateStaffSummaries(
     let offDays = 0;
     let workHours = 0;
     let leaveHours = 0;
+    const dayDates: string[] = [];
+    const nightDates: string[] = [];
+    const mesaiDates: string[] = [];
+    const leaveDates: string[] = [];
 
     for (const dateIso of schedule.dates) {
       const code = normalizeShiftCode(person.shifts[dateIso] ?? "");
@@ -275,16 +283,20 @@ export function calculateStaffSummaries(
       if (code === "8-20") {
         dayCount += 1;
         workHours += 12;
+        dayDates.push(dateIso);
       } else if (code === "20-8") {
         nightCount += 1;
         workHours += 12;
+        nightDates.push(dateIso);
       } else if (code === "8-17") {
         mesaiCount += 1;
         workHours += settings.hours8to17;
+        mesaiDates.push(dateIso);
       } else if (
         ["Yİ", "R+", "Mİ", "Dİ", "Eİ", "Öİ", "U-", "Bİ"].includes(code)
       ) {
         leaveDays += 1;
+        leaveDates.push(dateIso);
         if (code === "Yİ") leaveHours += settings.hoursAnnualLeave;
       } else {
         const h = getShiftHours(code, settings);
@@ -293,6 +305,7 @@ export function calculateStaffSummaries(
           workHours += h;
         } else {
           leaveDays += 1;
+          leaveDates.push(dateIso);
         }
       }
     }
@@ -315,6 +328,10 @@ export function calculateStaffSummaries(
       workHours,
       totalHoursWithLeave,
       overtimeHours,
+      dayDates,
+      nightDates,
+      mesaiDates,
+      leaveDates,
     };
   });
 }
