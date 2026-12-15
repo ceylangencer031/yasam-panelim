@@ -64,9 +64,10 @@ export async function POST(request: NextRequest) {
     const prompt = `Bu bir Türk özel güvenlik görevlisi aylık nöbet çizelgesi fotoğrafıdır (yan dönmüş/yatay olabilir, önce zihninde dikey/okunabilir yöne çevirerek oku).
 Tablodaki her personeli ve başlangıç tarihinden bitiş tarihine kadar TÜM gün sütunlarını EKSİKSİZ oku.
 KURALLAR:
-- Boş/istirahat hücreleri "" (boş string) olarak bırak. ASLA gün kaydırma!
+- Boş/istirahat hücreleri KESİNLİKLE "" (boş string) olarak bırak. ASLA gün kaydırma veya alt/üst satırdaki bir personelin nöbetini (ör. alt satırdaki 8-17 mesaisini) üst satırdaki boş hücreye yazma!
+- Her satırı kendi yatay çizgileri içinde tek tek, soldan sağa takip et.
 - Nöbet kodlarını standart yaz: "8-20", "20-8", "8-17", "Yİ", "R+", "Mİ", "Dİ", "Eİ", "Öİ", "U-", "Bİ".
-- "GÜNDÜZ GELEN SAYISI", "GECE GELEN SAYISI", "TOPLAM GELEN SAYISI" alt toplam satırlarını personellere EKLEME; ama kendi okumanın doğruluğunu o toplamlarla kontrol et!
+- "GÜNDÜZ GELEN SAYISI", "GECE GELEN SAYISI", "TOPLAM GELEN SAYISI" alt toplam satırlarını personellere EKLEME; ama her sütundaki toplamları kendi okumanla çapraz kontrol et!
 - Her personelin "days" dizisi TAM OLARAK "dayCount" uzunluğunda olmalıdır.
 ${startHint ? `- Kullanıcının seçtiği başlangıç tarihi: ${startHint}` : ""}
 

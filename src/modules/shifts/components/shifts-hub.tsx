@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import {
   CalendarDays,
   Clock,
@@ -21,6 +21,8 @@ import {
   Loader2,
   FileSpreadsheet,
   UserCheck,
+  ChevronDown,
+  ChevronUp,
 } from "lucide-react";
 import { useAppData } from "@/core/store/app-data-provider";
 import {
@@ -201,6 +203,9 @@ export function ShiftsHub() {
     dateIso: string;
     currentCode: string;
   } | null>(null);
+  const [expandedHoursStaff, setExpandedHoursStaff] = useState<string | null>(
+    null
+  );
 
   // Yeni çizelge yükleme / fotoğraf okuma / oluşturma modalı
   const [uploadOpen, setUploadOpen] = useState(false);
@@ -967,6 +972,12 @@ export function ShiftsHub() {
             </label>
           </div>
 
+          <p className="text-xs text-[var(--text-muted)]">
+            Hangi günlerin sayıldığını görmek veya çizelgede yanlış okunan bir
+            günü (ör. 8-17 mesai) tek tıkla düzeltmek/temizlemek için personel
+            satırına dokunun.
+          </p>
+
           <div className="overflow-x-auto rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)]">
             <table className="w-full text-left text-xs sm:text-sm">
               <thead className="border-b border-[var(--border-default)] bg-[var(--bg-page)] text-[11px] uppercase tracking-wider text-[var(--text-muted)]">
@@ -983,44 +994,239 @@ export function ShiftsHub() {
               <tbody className="divide-y divide-[var(--border-default)]">
                 {staffSummaries.map((row) => {
                   const isMe = row.name === myRow?.name;
+                  const isExpanded = expandedHoursStaff === row.name;
+                  const staffRecord = activeSchedule.staff.find(
+                    (s) => s.name === row.name
+                  );
+
+                  const formulaParts: string[] = [];
+                  if (row.dayCount > 0) formulaParts.push(`${row.dayCount}×12`);
+                  if (row.nightCount > 0)
+                    formulaParts.push(`${row.nightCount}×12`);
+                  if (row.mesaiCount > 0)
+                    formulaParts.push(
+                      `${row.mesaiCount}×${shiftSettings.hours8to17}`
+                    );
+                  if (row.leaveDays > 0 && shiftSettings.hoursAnnualLeave > 0) {
+                    const yiCount = row.leaveDates.filter(
+                      (d) =>
+                        normalizeShiftCode(staffRecord?.shifts[d] ?? "") === "Yİ"
+                    ).length;
+                    if (yiCount > 0) {
+                      formulaParts.push(
+                        `${yiCount}×${shiftSettings.hoursAnnualLeave}(Yİ)`
+                      );
+                    }
+                  }
+
+                  const handleClearMesai = async () => {
+                    if (!staffRecord) return;
+                    const updatedSchedule: ShiftSchedule = {
+                      ...activeSchedule,
+                      updatedAt: new Date().toISOString(),
+                      staff: activeSchedule.staff.map((st) => {
+                        if (st.name !== row.name) return st;
+                        const nextShifts = { ...st.shifts };
+                        for (const dt of row.mesaiDates) {
+                          delete nextShifts[dt];
+                        }
+                        return { ...st, shifts: nextShifts };
+                      }),
+                    };
+                    await saveShiftSchedule(updatedSchedule);
+                  };
+
                   return (
-                    <tr
-                      key={row.name}
-                      className={isMe ? "bg-[var(--accent-soft)]/45" : ""}
-                    >
-                      <td className="px-4 py-3 font-semibold text-[var(--text-primary)]">
-                        {row.name}
-                        {isMe && (
-                          <span className="ml-2 rounded bg-[var(--accent)] px-1.5 py-0.5 text-[10px] font-semibold text-white">
-                            Ben
+                    <Fragment key={row.name}>
+                      <tr
+                        onClick={() =>
+                          setExpandedHoursStaff(isExpanded ? null : row.name)
+                        }
+                        className={`cursor-pointer transition-colors hover:bg-[var(--bg-subtle)]/60 ${
+                          isMe ? "bg-[var(--accent-soft)]/45" : ""
+                        }`}
+                      >
+                        <td className="px-4 py-3 font-semibold text-[var(--text-primary)]">
+                          <span className="inline-flex items-center gap-1.5">
+                            {isExpanded ? (
+                              <ChevronUp className="h-3.5 w-3.5 text-[var(--text-muted)]" />
+                            ) : (
+                              <ChevronDown className="h-3.5 w-3.5 text-[var(--text-muted)]" />
+                            )}
+                            <span>{row.name}</span>
+                            {isMe && (
+                              <span className="ml-1 rounded bg-[var(--accent)] px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                                Ben
+                              </span>
+                            )}
                           </span>
-                        )}
-                      </td>
-                      <td className="px-3 py-3 text-center font-mono tabular-nums">
-                        {row.dayCount}
-                      </td>
-                      <td className="px-3 py-3 text-center font-mono tabular-nums">
-                        {row.nightCount}
-                      </td>
-                      <td className="px-3 py-3 text-center font-mono tabular-nums">
-                        {row.mesaiCount}
-                      </td>
-                      <td className="px-3 py-3 text-center font-mono tabular-nums text-[var(--text-muted)]">
-                        {row.leaveDays > 0 ? `${row.leaveDays} gün` : "–"}
-                      </td>
-                      <td className="px-4 py-3 text-right font-mono text-base font-bold text-[var(--text-primary)] tabular-nums">
-                        {row.totalHoursWithLeave} saat
-                      </td>
-                      <td className="px-4 py-3 text-right font-mono text-xs font-semibold tabular-nums">
-                        {row.overtimeHours > 0 ? (
-                          <span className="rounded-md bg-amber-500/15 px-2 py-0.5 text-amber-700 dark:text-amber-300">
-                            +{row.overtimeHours} saat
-                          </span>
-                        ) : (
-                          <span className="text-[var(--text-muted)]">–</span>
-                        )}
-                      </td>
-                    </tr>
+                        </td>
+                        <td className="px-3 py-3 text-center font-mono tabular-nums">
+                          {row.dayCount}
+                        </td>
+                        <td className="px-3 py-3 text-center font-mono tabular-nums">
+                          {row.nightCount}
+                        </td>
+                        <td className="px-3 py-3 text-center font-mono tabular-nums">
+                          {row.mesaiCount > 0 ? (
+                            <span className="rounded-md bg-teal-500/15 px-2 py-0.5 font-semibold text-teal-700 dark:text-teal-300">
+                              {row.mesaiCount}
+                            </span>
+                          ) : (
+                            "0"
+                          )}
+                        </td>
+                        <td className="px-3 py-3 text-center font-mono tabular-nums text-[var(--text-muted)]">
+                          {row.leaveDays > 0 ? `${row.leaveDays} gün` : "–"}
+                        </td>
+                        <td className="px-4 py-3 text-right font-mono tabular-nums">
+                          <div className="text-base font-bold text-[var(--text-primary)]">
+                            {row.totalHoursWithLeave} saat
+                          </div>
+                          {formulaParts.length > 0 && (
+                            <div className="text-[10px] font-normal text-[var(--text-muted)]">
+                              {formulaParts.join(" + ")}
+                            </div>
+                          )}
+                        </td>
+                        <td className="px-4 py-3 text-right font-mono text-xs font-semibold tabular-nums">
+                          {row.overtimeHours > 0 ? (
+                            <span className="rounded-md bg-amber-500/15 px-2 py-0.5 text-amber-700 dark:text-amber-300">
+                              +{row.overtimeHours} saat
+                            </span>
+                          ) : (
+                            <span className="text-[var(--text-muted)]">–</span>
+                          )}
+                        </td>
+                      </tr>
+
+                      {isExpanded && (
+                        <tr className="bg-[var(--bg-page)]/70">
+                          <td colSpan={7} className="px-4 py-3.5">
+                            <div className="space-y-3 text-xs">
+                              {row.mesaiDates.length > 0 && (
+                                <div className="rounded-xl border border-teal-500/30 bg-teal-500/8 p-3 space-y-2">
+                                  <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <span className="font-semibold text-teal-800 dark:text-teal-300">
+                                      8-17 Mesai sayılan günler (
+                                      {row.mesaiDates.length} gün ×{" "}
+                                      {shiftSettings.hours8to17}s ={" "}
+                                      {row.mesaiDates.length *
+                                        shiftSettings.hours8to17}{" "}
+                                      saat)
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        void handleClearMesai();
+                                      }}
+                                      className="inline-flex items-center gap-1 rounded-lg border border-red-500/35 bg-red-500/10 px-2.5 py-1 text-[11px] font-semibold text-red-600 transition-colors hover:bg-red-500/20 dark:text-red-300 cursor-pointer"
+                                    >
+                                      <Trash2 className="h-3 w-3" />
+                                      Tüm 8-17&apos;leri Temizle (
+                                      {row.mesaiDates.length})
+                                    </button>
+                                  </div>
+                                  <div className="flex flex-wrap gap-1.5">
+                                    {row.mesaiDates.map((d) => {
+                                      const f = formatDayShortTr(d);
+                                      return (
+                                        <button
+                                          key={d}
+                                          type="button"
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            setEditingCell({
+                                              staffName: row.name,
+                                              dateIso: d,
+                                              currentCode:
+                                                staffRecord?.shifts[d] ?? "8-17",
+                                            });
+                                          }}
+                                          className="rounded-lg border border-teal-500/40 bg-[var(--bg-surface)] px-2 py-1 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--accent)] cursor-pointer"
+                                          title="Bu günü düzenlemek için tıklayın"
+                                        >
+                                          {f.dayNum} {f.monthShort} ({f.weekday2})
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+                              )}
+
+                              <div className="grid gap-2.5 sm:grid-cols-2">
+                                {row.dayDates.length > 0 && (
+                                  <div className="space-y-1.5">
+                                    <p className="font-semibold text-sky-700 dark:text-sky-300">
+                                      8-20 Gündüz ({row.dayDates.length} gün ·{" "}
+                                      {row.dayDates.length * 12} saat)
+                                    </p>
+                                    <div className="flex flex-wrap gap-1">
+                                      {row.dayDates.map((d) => {
+                                        const f = formatDayShortTr(d);
+                                        return (
+                                          <button
+                                            key={d}
+                                            type="button"
+                                            onClick={(e) => {
+                                              e.stopPropagation();
+                                              setEditingCell({
+                                                staffName: row.name,
+                                                dateIso: d,
+                                                currentCode:
+                                                  staffRecord?.shifts[d] ??
+                                                  "8-20",
+                                              });
+                                            }}
+                                            className="rounded-md border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 text-[11px] text-sky-800 hover:border-sky-500 dark:text-sky-200 cursor-pointer"
+                                          >
+                                            {f.dayNum} {f.monthShort}
+                                          </button>
+                                        );
+                                      })}
+                                    </div>
+                                  </div>
+                                )}
+
+                                {row.nightDates.length > 0 && (
+                                  <div className="space-y-1.5">
+                                    <p className="font-semibold text-indigo-700 dark:text-indigo-300">
+                                      20-8 Gece ({row.nightDates.length} gün ·{" "}
+                                      {row.nightDates.length * 12} saat)
+                                    </p>
+                                    <div className="flex flex-wrap gap-1">
+                                      {row.nightDates.map((d) => {
+                                        const f = formatDayShortTr(d);
+                                        return (
+                                          <button
+                                            key={d}
+                                            type="button"
+                                            onClick={(e) => {
+                                              e.stopPropagation();
+                                              setEditingCell({
+                                                staffName: row.name,
+                                                dateIso: d,
+                                                currentCode:
+                                                  staffRecord?.shifts[d] ??
+                                                  "20-8",
+                                              });
+                                            }}
+                                            className="rounded-md border border-indigo-500/30 bg-indigo-500/10 px-2 py-0.5 text-[11px] text-indigo-800 hover:border-indigo-500 dark:text-indigo-200 cursor-pointer"
+                                          >
+                                            {f.dayNum} {f.monthShort}
+                                          </button>
+                                        );
+                                      })}
+                                    </div>
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                    </Fragment>
                   );
                 })}
               </tbody>
