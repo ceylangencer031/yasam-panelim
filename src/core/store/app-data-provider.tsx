@@ -274,6 +274,8 @@ interface AppDataContextValue {
     planId: string,
     input: {
       description: string;
+      accountId?: string | null;
+      accountLabel?: string;
       totalAmount: number;
       installmentCount: number;
       alreadyPaidCount: number;
@@ -2048,9 +2050,8 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     useCallback(
       async (planId, input) => {
         if (!user) return { ok: false, message: "Oturum bulunamadı." };
-        const existing = workspaceRef.current.installmentPlans.find(
-          (p) => p.id === planId
-        );
+        const live = workspaceRef.current;
+        const existing = live.installmentPlans.find((p) => p.id === planId);
         if (!existing) return { ok: false, message: "Taksit planı bulunamadı." };
 
         const count = Math.min(Math.max(Math.round(input.installmentCount), 2), 120);
@@ -2067,12 +2068,43 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
           -alreadyPaid
         );
         const endDate = addMonthsIsoDate(seriesFirstDue, count - 1);
-        const cleanDesc = input.description.trim();
+
+        // Eski bağlı kartı tespit et
+        const oldSepIdx = existing.description.lastIndexOf(" · ");
+        const oldLinkedName =
+          oldSepIdx !== -1 ? existing.description.slice(oldSepIdx + 3).trim() : "";
+        const oldAcc = oldLinkedName
+          ? live.accounts.find((a) => a.name === oldLinkedName)
+          : undefined;
+        const oldBaseDesc =
+          oldAcc && oldSepIdx !== -1
+            ? existing.description.slice(0, oldSepIdx).trim()
+            : existing.description.trim();
+
+        // Yeni seçilen kartı tespit et
+        const hasAccountSelection =
+          input.accountId !== undefined || input.accountLabel !== undefined;
+        const newAcc = hasAccountSelection
+          ? input.accountId
+            ? live.accounts.find((a) => a.id === input.accountId)
+            : input.accountLabel
+              ? live.accounts.find((a) => a.name === input.accountLabel)
+              : undefined
+          : oldAcc;
+
+        let baseDesc = input.description.trim();
+        if (oldAcc && baseDesc.endsWith(` · ${oldAcc.name}`)) {
+          baseDesc = baseDesc.slice(0, -(` · ${oldAcc.name}`).length).trim();
+        }
+        if (newAcc && baseDesc.endsWith(` · ${newAcc.name}`)) {
+          baseDesc = baseDesc.slice(0, -(` · ${newAcc.name}`).length).trim();
+        }
+        const finalDesc = newAcc ? `${baseDesc} · ${newAcc.name}` : baseDesc;
 
         const { data: updatedPlan, error: planErr } = await supabase
           .from("installment_plans")
           .update({
-            description: cleanDesc,
+            description: finalDesc,
             total_amount: input.totalAmount,
             installment_count: count,
             monthly_amount: baseMonthly,
@@ -2117,8 +2149,182 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
           return { ok: false, message: "Taksit satırları güncellenemedi." };
         }
 
+        // Kart / hesap değiştiyse bakiye ve ilgili taksit işlemlerini aktar
+        const accountChanged = (oldAcc?.id ?? null) !== (newAcc?.id ?? null);
+        const balanceOverrides = new Map<string, number>();
+        const updatedTxMap = new Map<string, TransactionRow>();
+        const deletedTxIds = new Set<string>();
+        let newlyInsertedTx: TransactionRow | null = null;
+
+        if (accountChanged) {
+          const matchingTxs =
+            oldAcc && oldBaseDesc
+              ? live.transactions.filter(
+                  (t) =>
+                    t.account_id === oldAcc.id &&
+                    t.type === "expense" &&
+                    (t.note.startsWith("Aylık taksit") ||
+                      t.note.startsWith("Taksitli alışveriş")) &&
+                    t.title.startsWith(oldBaseDesc)
+                )
+              : [];
+
+          const transferAmount =
+            matchingTxs.length > 0
+              ? Math.round(
+                  matchingTxs.reduce((s, t) => s + Number(t.amount || 0), 0) *
+                    100
+                ) / 100
+              : 0;
+
+          const dbOps: PromiseLike<unknown>[] = [];
+
+          // 1. Eski karttan işlenen tutarı geri al
+          if (oldAcc && transferAmount > 0) {
+            const nextOldBal =
+              oldAcc.account_type === "credit_card"
+                ? Math.max(
+                    Math.round((oldAcc.balance - transferAmount) * 100) / 100,
+                    0
+                  )
+                : Math.round((oldAcc.balance + transferAmount) * 100) / 100;
+            balanceOverrides.set(oldAcc.id, nextOldBal);
+            dbOps.push(
+              supabase
+                .from("accounts")
+                .update({ balance: nextOldBal })
+                .eq("id", oldAcc.id)
+                .eq("user_id", user.id)
+            );
+          }
+
+          if (newAcc && matchingTxs.length > 0 && transferAmount > 0) {
+            // 2a. Mevcut taksit işlemlerini yeni karta taşı
+            const nextNewBal =
+              newAcc.account_type === "credit_card"
+                ? Math.round((newAcc.balance + transferAmount) * 100) / 100
+                : Math.round((newAcc.balance - transferAmount) * 100) / 100;
+            balanceOverrides.set(newAcc.id, nextNewBal);
+            dbOps.push(
+              supabase
+                .from("accounts")
+                .update({ balance: nextNewBal })
+                .eq("id", newAcc.id)
+                .eq("user_id", user.id)
+            );
+
+            for (const tx of matchingTxs) {
+              const nextDelta =
+                newAcc.account_type === "credit_card"
+                  ? Number(tx.amount)
+                  : -Number(tx.amount);
+              const nextTitle =
+                oldBaseDesc && tx.title.startsWith(oldBaseDesc)
+                  ? `${baseDesc}${tx.title.slice(oldBaseDesc.length)}`
+                  : tx.title;
+              updatedTxMap.set(tx.id, {
+                ...tx,
+                account_id: newAcc.id,
+                title: nextTitle,
+                signed_delta: nextDelta,
+              });
+              dbOps.push(
+                supabase
+                  .from("transactions")
+                  .update({
+                    account_id: newAcc.id,
+                    title: nextTitle,
+                    signed_delta: nextDelta,
+                  })
+                  .eq("id", tx.id)
+                  .eq("user_id", user.id)
+              );
+            }
+          } else if (!newAcc && matchingTxs.length > 0) {
+            // 2b. Kart bağlantısı kaldırıldıysa eski karttaki taksit işlemini sil
+            for (const tx of matchingTxs) {
+              deletedTxIds.add(tx.id);
+              dbOps.push(
+                supabase
+                  .from("transactions")
+                  .delete()
+                  .eq("id", tx.id)
+                  .eq("user_id", user.id)
+              );
+            }
+          } else if (newAcc && matchingTxs.length === 0) {
+            // 2c. Daha önce kart bağlı değilken yeni kart seçildiyse sıradaki aylık taksiti işle
+            const firstUnpaidRow = rows.find((r) => !r.is_paid);
+            const monthlyAmt = firstUnpaidRow
+              ? Math.round(firstUnpaidRow.amount * 100) / 100
+              : 0;
+            if (firstUnpaidRow && monthlyAmt > 0) {
+              const nextNewBal =
+                newAcc.account_type === "credit_card"
+                  ? Math.round((newAcc.balance + monthlyAmt) * 100) / 100
+                  : Math.round((newAcc.balance - monthlyAmt) * 100) / 100;
+              const txDelta =
+                newAcc.account_type === "credit_card"
+                  ? monthlyAmt
+                  : -monthlyAmt;
+              balanceOverrides.set(newAcc.id, nextNewBal);
+              dbOps.push(
+                supabase
+                  .from("accounts")
+                  .update({ balance: nextNewBal })
+                  .eq("id", newAcc.id)
+                  .eq("user_id", user.id)
+              );
+              const txRes = await supabase
+                .from("transactions")
+                .insert({
+                  user_id: user.id,
+                  account_id: newAcc.id,
+                  category_id: null,
+                  type: "expense",
+                  title: `${baseDesc} (${firstUnpaidRow.installment_number}/${count} Taksit)`,
+                  note: `Aylık taksit · Toplam ${count} ay`,
+                  amount: monthlyAmt,
+                  signed_delta: txDelta,
+                  transaction_date: existing.start_date || getTodayIsoDate(),
+                  currency,
+                })
+                .select("*")
+                .single();
+              if (txRes.data) {
+                newlyInsertedTx = normalizeTx(txRes.data as TransactionRow);
+              }
+            }
+          }
+
+          if (dbOps.length > 0) {
+            await Promise.all(dbOps);
+          }
+        }
+
         commitWorkspace((prev) => ({
           ...prev,
+          accounts:
+            balanceOverrides.size > 0
+              ? prev.accounts.map((a) =>
+                  balanceOverrides.has(a.id)
+                    ? { ...a, balance: balanceOverrides.get(a.id)! }
+                    : a
+                )
+              : prev.accounts,
+          transactions: (() => {
+            let next = prev.transactions;
+            if (deletedTxIds.size > 0) {
+              next = next.filter((t) => !deletedTxIds.has(t.id));
+            }
+            if (updatedTxMap.size > 0) {
+              next = next.map((t) => updatedTxMap.get(t.id) ?? t);
+            }
+            if (newlyInsertedTx) {
+              next = [newlyInsertedTx, ...next];
+            }
+            return next;
+          })(),
           installmentPlans: prev.installmentPlans.map((pl) =>
             pl.id === planId
               ? {
@@ -2141,9 +2347,15 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
           ],
         }));
 
-        return { ok: true, message: "Taksit planı güncellendi." };
+        return {
+          ok: true,
+          message:
+            accountChanged && newAcc
+              ? `Taksit planı güncellendi ve ${newAcc.name} hesabına aktarıldı.`
+              : "Taksit planı güncellendi.",
+        };
       },
-      [user, supabase, commitWorkspace]
+      [user, supabase, currency, commitWorkspace]
     );
 
   const toggleInstallmentPayment = useCallback(

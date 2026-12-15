@@ -156,8 +156,17 @@ export function FastInstallmentsTab() {
 
   function openEditModal(plan: (typeof installmentPlans)[number]) {
     setEditingPlanId(plan.id);
-    setDescription(plan.description);
-    setAccountLabel("");
+    const sepIdx = plan.description.lastIndexOf(" · ");
+    const suffix = sepIdx !== -1 ? plan.description.slice(sepIdx + 3).trim() : "";
+    const matchedAcc = suffix
+      ? accounts.find((a) => a.name === suffix)
+      : undefined;
+    setDescription(
+      matchedAcc && sepIdx !== -1
+        ? plan.description.slice(0, sepIdx).trim()
+        : plan.description
+    );
+    setAccountLabel(matchedAcc?.id ?? "");
     setTotalStr(String(plan.total_amount));
     setCountStr(String(plan.installment_count));
     setPaidStr(String(plan.paidCount));
@@ -189,6 +198,8 @@ export function FastInstallmentsTab() {
     const res = editingPlanId
       ? await updateInstallmentPlan(editingPlanId, {
           description,
+          accountId: selectedAcc?.id ?? null,
+          accountLabel: selectedAcc?.name || undefined,
           totalAmount: parsedTotal,
           installmentCount: parsedCount,
           alreadyPaidCount: parsedPaid,
@@ -529,7 +540,7 @@ export function FastInstallmentsTab() {
                 />
               </div>
 
-              {!editingPlanId && accounts.length > 0 && (
+              {accounts.length > 0 && (
                 <div className="space-y-1">
                   <label className="text-xs font-medium text-[var(--text-muted)]">
                     Hangi Kart / Hesap? (İsteğe bağlı)
@@ -547,8 +558,9 @@ export function FastInstallmentsTab() {
                     ))}
                   </select>
                   <p className="text-[11px] text-[var(--text-muted)]">
-                    Seçilen banka/kredi kartının Genel bölümündeki bakiyesine
-                    kalan taksit tutarı otomatik eklenir.
+                    {editingPlanId
+                      ? "Kartı değiştirirseniz ilgili taksit tutarı eski karttan düşülüp yeni seçilen karta otomatik aktarılır."
+                      : "Seçilen banka/kredi kartının Genel bölümündeki bakiyesine bu ayki taksit tutarı otomatik eklenir."}
                   </p>
                 </div>
               )}
